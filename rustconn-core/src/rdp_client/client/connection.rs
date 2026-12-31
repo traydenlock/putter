@@ -1129,10 +1129,17 @@ async fn connect_once(
             }
             Ok(Err(e)) => {
                 let kind = format!("{:?}", e.kind());
+                let mut causes = Vec::new();
+                let mut cause = std::error::Error::source(&e);
+                while let Some(c) = cause {
+                    causes.push(c.to_string());
+                    cause = c.source();
+                }
                 tracing::error!(
                     protocol = "rdp",
                     error = %e,
                     error_kind = %kind,
+                    causes = %causes.join(": "),
                     "IronRDP connect_finalize failed"
                 );
                 return Err(map_connector_error(

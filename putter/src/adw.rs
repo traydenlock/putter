@@ -20,6 +20,8 @@ pub struct EntryRow {
     pub secret: bool,
     pub value: Rc<RefCell<zeroize::Zeroizing<String>>>,
     submits: Rc<Cell<bool>>,
+    /// The dialog opens with the keyboard in this field.
+    pub starts: Rc<Cell<bool>>,
     /// Not empty for a row that picks from a list.
     pub options: Rc<Vec<String>>,
     pub picked: Rc<Cell<usize>>,

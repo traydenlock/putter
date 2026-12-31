@@ -453,6 +453,9 @@ impl Dialog for AlertView {
                         }
                         continue;
                     }
+                    if r.starts.get() {
+                        f.start_here();
+                    }
                     let mut v = r.value.borrow().to_string();
                     let entered = if r.secret {
                         f.password_enter(&title, &mut v)

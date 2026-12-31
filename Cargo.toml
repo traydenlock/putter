@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor"]
 resolver = "2"
 members = [
     "rustconn-core",
@@ -271,6 +272,10 @@ redundant_pub_crate = "allow"
 
 
 
+
+# IronRDP 0.12 refuses the licence key that every xrdp server sends. See vendor/ironrdp-pdu/src/crypto/rsa.rs.
+[patch.crates-io]
+ironrdp-pdu = { path = "vendor/ironrdp-pdu" }
 
 [profile.dev]
 debug = 0

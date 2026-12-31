@@ -658,6 +658,9 @@ impl PasswordDialog {
             None => i18n("Authentication Required"),
         };
         let rows = [&self.domain, &self.username, &self.password];
+        let named = !self.username.text().is_empty();
+        self.username.starts.set(!named);
+        self.password.starts.set(named);
         let d = form(
             &title,
             &i18n("Enter credentials for this connection:"),

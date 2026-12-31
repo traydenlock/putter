@@ -477,6 +477,10 @@ impl<'a, 'b> Form<'a, 'b> {
     pub fn title(&mut self, t: impl Into<String>) {
         self.title = t.into();
     }
+    /// The dialog opens with the keyboard in the next field, not in the first.
+    pub fn start_here(&mut self) {
+        self.first_input = None;
+    }
     /// Puts the keyboard in the first field again, for a new page.
     pub fn refocus(&mut self) {
         self.mem.focused_first = false;
