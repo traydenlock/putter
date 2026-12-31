@@ -174,6 +174,8 @@ pub struct Hit {
 pub struct Drawn {
     pub element: AnyElement,
     pub close: bool,
+    /// Drawn for the first time, so the keyboard belongs to it now.
+    pub opened: bool,
     pub focus: Option<FocusHandle>,
 }
 
@@ -258,9 +260,9 @@ impl<'a, 'b> Form<'a, 'b> {
             if f.close || pass == 3 || (!again && !f.dirty && f.mem.inbox.is_empty()) {
                 let close = f.close;
                 let focus = f.first_input.take().filter(|_| !f.mem.focused_first);
-                f.mem.focused_first = true;
+                let opened = !std::mem::replace(&mut f.mem.focused_first, true);
                 let size = d.size();
-                return Drawn { element: f.assemble(size), close, focus };
+                return Drawn { element: f.assemble(size), close, opened, focus };
             }
         }
         unreachable!("the last pass returns")
@@ -481,9 +483,13 @@ impl<'a, 'b> Form<'a, 'b> {
     pub fn start_here(&mut self) {
         self.first_input = None;
     }
+    /// Puts the keyboard in the first field without scrolling.
+    pub fn focus_again(&mut self) {
+        self.mem.focus_again();
+    }
     /// Puts the keyboard in the first field again, for a new page.
     pub fn refocus(&mut self) {
-        self.mem.focused_first = false;
+        self.focus_again();
         self.mem.scrolls.remove(&0);
     }
     pub fn subtitle(&mut self, t: impl Into<String>) {
@@ -1704,4 +1710,11 @@ pub fn text_button(id: u64, label: &str, look: Look, on: bool) -> Stateful<Div> 
         .child(label.to_string())
         .when(on, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
         .when(!on, |d| d.opacity(0.5))
+}
+
+impl Mem {
+    /// The first field gets the keyboard when the dialog is drawn again.
+    pub fn focus_again(&mut self) {
+        self.focused_first = false;
+    }
 }

@@ -82,6 +82,7 @@ impl Dialog for Variables {
             self.rows.iter_mut().for_each(|r| r.open = false);
             self.next += 1;
             self.rows.push(Entry { open: true, ..Entry::new(self.next, Variable::new("", "")) });
+            f.focus_again();
             f.changed = true;
         }
         let mut gone = None;

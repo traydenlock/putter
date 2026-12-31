@@ -1526,13 +1526,13 @@ impl MainView {
         let top = stack.len();
         let mut kept = Vec::new();
         for (i, mut m) in stack.drain(..).enumerate() {
-            let Drawn { element, close, focus: f } = Form::dialog(window, cx, &mut m.mem, &mut *m.dialog);
+            let Drawn { element, close, opened, focus: f } = Form::dialog(window, cx, &mut m.mem, &mut *m.dialog);
             if close {
                 m.dialog.closed();
                 continue;
             }
             if i + 1 == top {
-                focus = f;
+                focus = f.or_else(|| opened.then(|| self.focus.clone()));
             }
             let shade = if pal().dark { 0.45 } else { 0.25 };
             out.push(
@@ -1551,6 +1551,13 @@ impl MainView {
             kept.push(m);
         }
         let ended = top > 0 && kept.is_empty();
+        // The dialog below was drawn before the one above it saved.
+        if kept.len() < top
+            && let Some(m) = kept.last_mut()
+        {
+            m.mem.focus_again();
+            post(|_, _, cx| cx.notify());
+        }
         kept.append(&mut self.modals);
         self.modals = kept;
         if let Some(f) = focus {
