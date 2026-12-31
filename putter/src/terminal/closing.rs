@@ -22,6 +22,25 @@ fn names_text(names: &[String]) -> String {
     }
 }
 
+/// Heading, text and button of the question before one session is closed.
+pub fn close_texts(ask: &CloseAsk, name: &str) -> (String, String, String) {
+    let (h, b) = match ask {
+        CloseAsk::RunningTask(Some(c)) => (
+            i18n("Close Terminal With a Running Task?"),
+            i18n_f("'{}' is still running '{}'. Closing this tab ends it.", &[name, c]),
+        ),
+        CloseAsk::RunningTask(None) => (
+            i18n("Close Terminal With a Running Task?"),
+            i18n_f("'{}' is still running a task. Closing this tab ends it.", &[name]),
+        ),
+        CloseAsk::Connected => (
+            i18n("Close Connected Tab?"),
+            i18n_f("'{}' is connected. Closing this tab ends the session.", &[name]),
+        ),
+    };
+    (h, b, i18n("Close Tab"))
+}
+
 impl TerminalNotebook {
     fn session_name(&self, id: Uuid) -> String {
         self.get_session_info(id).map(|i| i.name).unwrap_or_default()
@@ -93,21 +112,7 @@ impl TerminalNotebook {
         } else if single {
             let id = connected.first().or(running.first()).copied().unwrap_or_default();
             let name = self.session_name(id);
-            let (h, b) = match self.close_ask(id) {
-                Some(CloseAsk::RunningTask(Some(c))) => (
-                    i18n("Close Terminal With a Running Task?"),
-                    i18n_f("'{}' is still running '{}'. Closing this tab ends it.", &[&name, &c]),
-                ),
-                Some(CloseAsk::RunningTask(None)) => (
-                    i18n("Close Terminal With a Running Task?"),
-                    i18n_f("'{}' is still running a task. Closing this tab ends it.", &[&name]),
-                ),
-                _ => (
-                    i18n("Close Connected Tab?"),
-                    i18n_f("'{}' is connected. Closing this tab ends the session.", &[&name]),
-                ),
-            };
-            (h, b, i18n("Close Tab"))
+            close_texts(&self.close_ask(id).unwrap_or(CloseAsk::Connected), &name)
         } else {
             let mut notes = vec![];
             if !connected.is_empty() {

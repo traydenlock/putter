@@ -305,6 +305,7 @@ impl TerminalNotebook {
             cb(id, connection_id);
         }
         self.resolve_cluster_pending(connection_id, id);
+        crate::ui::detached::claim(connection_id, id);
         self.resolve_layout(connection_id, id);
     }
     /// Remembers which connections share a tab once their sessions exist. The

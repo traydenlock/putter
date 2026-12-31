@@ -51,6 +51,7 @@ use child_env::{reap_child, watch_child_exit};
 pub(crate) use child_env::ChildCleanup;
 use established::EstablishedSessions;
 use output::grid_size;
+pub use closing::{CloseAsk, close_texts};
 pub use output_start::ConnectionOutput;
 pub use reconnect::Banner;
 pub use tabs::{ConnectionFailure, Tab, TabKind, failure_target};
@@ -219,6 +220,11 @@ impl TerminalNotebook {
             i.log_file = Some(path);
         }
     }
+    /// Columns and rows of a terminal session.
+    pub fn terminal_grid(&self, id: Uuid) -> Option<(u16, u16)> {
+        let (rows, cols) = output::grid_size(&self.get_terminal(id)?);
+        Some((cols, rows))
+    }
     pub fn session_child_pid(&self, id: Uuid) -> Option<i32> {
         self.vte_child_pids.borrow().get(&id).copied()
     }
@@ -258,7 +264,11 @@ impl TerminalNotebook {
             .or_insert_with(|| ClusterTabs { group: p.group.clone(), sessions: Vec::new() })
             .sessions
             .push(session);
-        self.set_tab_group(session, &p.group);
+        if p.in_window {
+            crate::ui::detached::join(p.cluster_id, &p.group, session);
+        } else {
+            self.set_tab_group(session, &p.group);
+        }
     }
 
     // ---- hooks --------------------------------------------------------------

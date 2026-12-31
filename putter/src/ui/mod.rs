@@ -203,7 +203,10 @@ pub fn run_action(name: &str) {
 pub fn open(d: impl Dialog + 'static) {
     listen_for_wakes();
     let d: Box<dyn Dialog> = Box::new(d);
-    post(move |v, _, cx| {
+    post(move |v, window, cx| {
+        if detached::active() {
+            window.activate_window();
+        }
         v.menu = None;
         v.release_input();
         v.modals.push(Modal { mem: Mem::default(), dialog: d, alert: None });
@@ -758,7 +761,10 @@ impl MainView {
         .detach();
         cx.notify();
     }
-    pub fn push_alert(&mut self, d: AlertDialog, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn push_alert(&mut self, d: AlertDialog, window: &mut Window, cx: &mut Context<Self>) {
+        if detached::active() {
+            window.activate_window();
+        }
         self.release_input();
         self.menu = None;
         self.modals.push(Modal {
@@ -995,18 +1001,7 @@ impl MainView {
         used
     }
     fn sync_modifiers(&mut self, r: &Remote, now: Modifiers) {
-        let old = self.sent_mods;
-        for (was, is, key) in [
-            (old.control, now.control, "control"),
-            (old.shift, now.shift, "shift"),
-            (old.alt, now.alt, "alt"),
-            (old.platform, now.platform, "platform"),
-        ] {
-            if was != is {
-                let k = Keystroke { modifiers: now, key: key.into(), key_char: None };
-                r.key(&k, is);
-            }
-        }
+        send_modifiers(r, self.sent_mods, now);
         self.sent_mods = now;
     }
     fn overview_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -1075,31 +1070,7 @@ impl MainView {
     }
     /// A part of a header that moves the window.
     pub fn drag_area(&self, id: &'static str, _: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id(id)
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(MouseButton::Left, |e, window, _| {
-                if e.click_count == 2 {
-                    window.zoom_window();
-                } else {
-                    MOVE_FROM.set(Some(e.position));
-                }
-            })
-            // A press on a button in the header is still a click, so the move
-            // starts with the pointer.
-            .on_mouse_move(|e, window, _| {
-                let Some(from) = MOVE_FROM.get() else { return };
-                if e.pressed_button != Some(MouseButton::Left) {
-                    MOVE_FROM.set(None);
-                } else if (e.position - from).magnitude() > 4. {
-                    MOVE_FROM.set(None);
-                    window.start_window_move();
-                }
-            })
-            .on_mouse_down(MouseButton::Right, |e, window, cx| {
-                cx.stop_propagation();
-                window.show_window_menu(e.position);
-            })
+        drag_area(id)
     }
     fn window_controls(&self, window: &Window) -> Option<AnyElement> {
         if matches!(window.window_decorations(), Decorations::Server) && !window.is_fullscreen() {
@@ -1572,33 +1543,79 @@ impl MainView {
         out
     }
     fn resize_edges(&self, window: &Window) -> Vec<AnyElement> {
-        if window.is_maximized() || window.is_fullscreen() || matches!(window.window_decorations(), Decorations::Server)
-        {
-            return vec![];
+        resize_edges(window)
+    }
+}
+/// The borders that resize a window without a frame from the system.
+pub fn resize_edges(window: &Window) -> Vec<AnyElement> {
+    if window.is_maximized() || window.is_fullscreen() || matches!(window.window_decorations(), Decorations::Server)
+    {
+        return vec![];
+    }
+    use ResizeEdge as E;
+    const T: f32 = 5.;
+    const C: f32 = 14.;
+    let e = |i: usize, d: Div, edge: E, c: CursorStyle| {
+        d.id(("edge", i))
+            .absolute()
+            .cursor(c)
+            .on_mouse_down(MouseButton::Left, move |_, w, cx| {
+                cx.stop_propagation();
+                w.start_window_resize(edge);
+            })
+            .into_any_element()
+    };
+    vec![
+        e(0, div().top_0().left_0().right_0().h(px(T)), E::Top, CursorStyle::ResizeUpDown),
+        e(1, div().bottom_0().left_0().right_0().h(px(T)), E::Bottom, CursorStyle::ResizeUpDown),
+        e(2, div().top_0().bottom_0().left_0().w(px(T)), E::Left, CursorStyle::ResizeLeftRight),
+        e(3, div().top_0().bottom_0().right_0().w(px(T)), E::Right, CursorStyle::ResizeLeftRight),
+        e(4, div().top_0().left_0().size(px(C)), E::TopLeft, CursorStyle::ResizeUpLeftDownRight),
+        e(5, div().top_0().right_0().size(px(C)), E::TopRight, CursorStyle::ResizeUpRightDownLeft),
+        e(6, div().bottom_0().left_0().size(px(C)), E::BottomLeft, CursorStyle::ResizeUpRightDownLeft),
+        e(7, div().bottom_0().right_0().size(px(C)), E::BottomRight, CursorStyle::ResizeUpLeftDownRight),
+    ]
+}
+/// A part of a header that moves the window.
+pub fn drag_area(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |e, window, _| {
+            if e.click_count == 2 {
+                window.zoom_window();
+            } else {
+                MOVE_FROM.set(Some(e.position));
+            }
+        })
+        // A press on a button in the header is still a click, so the move
+        // starts with the pointer.
+        .on_mouse_move(|e, window, _| {
+            let Some(from) = MOVE_FROM.get() else { return };
+            if e.pressed_button != Some(MouseButton::Left) {
+                MOVE_FROM.set(None);
+            } else if (e.position - from).magnitude() > 4. {
+                MOVE_FROM.set(None);
+                window.start_window_move();
+            }
+        })
+        .on_mouse_down(MouseButton::Right, |e, window, cx| {
+            cx.stop_propagation();
+            window.show_window_menu(e.position);
+        })
+}
+/// Presses and releases the modifiers that changed.
+fn send_modifiers(r: &Remote, old: Modifiers, now: Modifiers) {
+    for (was, is, key) in [
+        (old.control, now.control, "control"),
+        (old.shift, now.shift, "shift"),
+        (old.alt, now.alt, "alt"),
+        (old.platform, now.platform, "platform"),
+    ] {
+        if was != is {
+            let k = Keystroke { modifiers: now, key: key.into(), key_char: None };
+            r.key(&k, is);
         }
-        use ResizeEdge as E;
-        const T: f32 = 5.;
-        const C: f32 = 14.;
-        let e = |i: usize, d: Div, edge: E, c: CursorStyle| {
-            d.id(("edge", i))
-                .absolute()
-                .cursor(c)
-                .on_mouse_down(MouseButton::Left, move |_, w, cx| {
-                    cx.stop_propagation();
-                    w.start_window_resize(edge);
-                })
-                .into_any_element()
-        };
-        vec![
-            e(0, div().top_0().left_0().right_0().h(px(T)), E::Top, CursorStyle::ResizeUpDown),
-            e(1, div().bottom_0().left_0().right_0().h(px(T)), E::Bottom, CursorStyle::ResizeUpDown),
-            e(2, div().top_0().bottom_0().left_0().w(px(T)), E::Left, CursorStyle::ResizeLeftRight),
-            e(3, div().top_0().bottom_0().right_0().w(px(T)), E::Right, CursorStyle::ResizeLeftRight),
-            e(4, div().top_0().left_0().size(px(C)), E::TopLeft, CursorStyle::ResizeUpLeftDownRight),
-            e(5, div().top_0().right_0().size(px(C)), E::TopRight, CursorStyle::ResizeUpRightDownLeft),
-            e(6, div().bottom_0().left_0().size(px(C)), E::BottomLeft, CursorStyle::ResizeUpRightDownLeft),
-            e(7, div().bottom_0().right_0().size(px(C)), E::BottomRight, CursorStyle::ResizeUpLeftDownRight),
-        ]
     }
 }
 fn style_id(s: &str) -> u64 {
