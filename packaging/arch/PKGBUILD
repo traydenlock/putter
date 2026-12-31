@@ -1,13 +1,13 @@
 # Putter: GPUI connection manager based on RustConn
 pkgname=putter
 pkgver=0.31.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Manage SSH, RDP, VNC, Telnet, serial and other remote connections (GPUI interface, based on RustConn)'
 arch=('x86_64')
 url='https://github.com/totoshko88/RustConn'
 license=('GPL-3.0-or-later')
 depends=('alsa-lib' 'dbus' 'fontconfig' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxcb'
-         'libxkbcommon' 'libxkbcommon-x11' 'openssh' 'openssl' 'vulkan-icd-loader' 'wayland' 'xdg-utils' 'zlib')
+         'libxkbcommon' 'libxkbcommon-x11' 'openssh' 'openssl-3' 'vulkan-icd-loader' 'wayland' 'xdg-utils' 'zlib')
 makedepends=('cargo' 'clang' 'cmake' 'gettext' 'pkgconf')
 optdepends=('vulkan-driver: drawing the interface on the graphics card'
             'vulkan-swrast: drawing the interface without a graphics card'
@@ -40,6 +40,8 @@ prepare() {
 build() {
   cd "$pkgname-$pkgver"
   export CARGO_TARGET_DIR=target
+  # The binary package links OpenSSL 3; Arch's own 'openssl' is version 4.
+  export PKG_CONFIG_PATH=/usr/lib/openssl-3/pkgconfig
   cargo build --frozen --release -p putter -p rustconn-cli
 }
 

@@ -10,11 +10,18 @@ RustConn's author.
 
 ## Install on Arch Linux
 
-    sudo pacman -U putter-0.31.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U putter-0.31.0-2-x86_64.pkg.tar.zst
 
 To build the package yourself, put `PKGBUILD` and `putter-0.31.0.tar.gz` in one folder and run `makepkg -si`.
 
 A Vulkan driver is needed. Without a graphics card, install `vulkan-swrast`.
+
+## AppImage
+
+    chmod +x Putter-0.31.0-x86_64.AppImage
+    ./Putter-0.31.0-x86_64.AppImage
+
+It needs glibc 2.39 or later (Arch, Ubuntu 24.04, Debian 13, Fedora 40). `packaging/appimage/build.sh` builds it.
 
 ## Settings and passwords
 
