@@ -235,6 +235,7 @@ fn paint_grid(t: &Terminal, m: &Metrics, b: Bounds<Pixels>, focused: bool, windo
     let cursor = content.cursor;
     let hit = t.0.search_hit.borrow().clone();
     let rules = t.0.highlight.borrow();
+    let found = t.0.search_all.borrow();
     let settings = t.0.settings.borrow();
     let origin = b.origin;
     let at = |col: usize, row: usize| {
@@ -255,7 +256,8 @@ fn paint_grid(t: &Terminal, m: &Metrics, b: Bounds<Pixels>, focused: bool, windo
         let cells = &g.grid()[line];
         // Colors that the highlight rules give to parts of this line.
         let mut marks: Vec<(usize, usize, Option<Rgb>, Option<Rgb>)> = vec![];
-        if let Some(rules) = rules.as_ref().filter(|r| !r.is_empty()) {
+        let sets: Vec<_> = rules.iter().chain(found.iter()).filter(|r| !r.is_empty()).collect();
+        if !sets.is_empty() {
             let mut text = String::new();
             let mut starts = vec![];
             for c in 0..cols {
@@ -272,9 +274,9 @@ fn paint_grid(t: &Terminal, m: &Metrics, b: Bounds<Pixels>, focused: bool, windo
                 let to = |c: Option<(f64, f64, f64)>| {
                     c.map(|c| Rgb { r: (c.0 * 255.) as u8, g: (c.1 * 255.) as u8, b: (c.2 * 255.) as u8 })
                 };
-                marks = rules
-                    .find_matches(text)
-                    .into_iter()
+                marks = sets
+                    .iter()
+                    .flat_map(|r| r.find_matches(text))
                     .map(|m| {
                         let a = starts.get(col(m.start)).map_or(cols, |s| s.1);
                         let b = starts.get(col(m.end)).map_or(cols, |s| s.1);

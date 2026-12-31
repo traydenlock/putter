@@ -484,7 +484,7 @@ impl Editor {
                     Ok(()) => String::new(),
                     Err(e) => i18n(&e.to_string()),
                 };
-                f.entry_hint("Icon (Optional)", &sub, &mut self.icon, &i18n("Emoji or icon name"));
+                f.icon_field("Icon (Optional)", &sub, &mut self.icon, &i18n("Emoji or icon name"));
                 let mut at = ORDER.iter().position(|o| o.0 == self.c.protocol).unwrap_or(0);
                 if f.combo("Protocol", "", &mut at, &ORDER.map(|o| i18n(o.1))) {
                     self.set_protocol(ORDER[at].0);

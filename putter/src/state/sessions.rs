@@ -212,6 +212,16 @@ impl AppState {
 
     // ========== Connection History Operations ==========
 
+    /// Takes one entry out of the history.
+    pub fn remove_history_entry(&mut self, id: Uuid) {
+        self.history_entries.retain(|e| e.id != id);
+        self.mark_history_dirty();
+    }
+    pub fn clear_history(&mut self) {
+        self.history_entries.clear();
+        self.mark_history_dirty();
+    }
+
     /// Gets all history entries
     #[must_use]
     pub fn history_entries(&self) -> &[ConnectionHistoryEntry] {

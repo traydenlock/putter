@@ -488,3 +488,11 @@ fn copy_secret(
 }
 
 
+
+/// Copies a password and takes it off the clipboard again after a while.
+pub fn copy_password_text(password: &str) {
+    if let Some(w) = super::main_window() {
+        let text = Zeroizing::new(password.to_string());
+        copy_secret(&crate::gtk4::Widget, &w.toast_overlay, text, &i18n("Password copied (auto-clears in 30s)"));
+    }
+}

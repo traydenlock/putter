@@ -43,6 +43,14 @@ impl TerminalNotebook {
         v.dedup();
         v
     }
+    /// Names a tab. A `custom` label stays when the connection is renamed.
+    pub fn set_session_label(&self, id: Uuid, label: &str, custom: bool) {
+        if let Some(i) = self.session_info.borrow_mut().get_mut(&id) {
+            i.name = label.to_string();
+            i.custom_label = custom;
+        }
+        self.retitle(id);
+    }
     pub fn set_session_caption(&self, id: Uuid, caption: &str) {
         if let Some(i) = self.session_info.borrow_mut().get_mut(&id) {
             i.name = caption.to_string();

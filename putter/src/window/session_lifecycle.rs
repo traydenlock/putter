@@ -276,7 +276,7 @@ impl MainWindow {
     /// This is where the global logging switch writes and the only directory
     /// age-based pruning is allowed to touch. A relative setting is resolved
     /// against the configuration directory.
-    pub(super) fn managed_log_dir(state: &SharedAppState) -> Option<std::path::PathBuf> {
+    pub(crate) fn managed_log_dir(state: &SharedAppState) -> Option<std::path::PathBuf> {
         let state_ref = state.try_borrow().ok()?;
         Some(Self::managed_log_dir_from(&state_ref))
     }
@@ -295,7 +295,7 @@ impl MainWindow {
     /// A per-connection path template can put them anywhere, so this expands the
     /// template the same way a session start would and returns its parent. Falls
     /// back to the managed directory when the connection logs nowhere of its own.
-    pub(super) fn session_log_dir(
+    pub(crate) fn session_log_dir(
         state: &SharedAppState,
         connection_id: Uuid,
     ) -> Option<std::path::PathBuf> {

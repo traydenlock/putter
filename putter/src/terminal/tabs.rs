@@ -438,6 +438,22 @@ impl TerminalNotebook {
             self.focus_pane(&tab, leaf);
         }
     }
+    /// Shows other sessions next to the one of a tab, in a balanced grid.
+    pub fn split_with(&self, tab: u64, guests: &[Uuid], (w, h): (f32, f32)) {
+        let Some(tab) = self.tab(tab) else { return };
+        let TabKind::Panes(n) = &tab.kind else { return };
+        let mut panes = vec![n.borrow().leaves()[0].0];
+        let plan = rustconn_core::split::balanced_split_plan(f64::from(w), f64::from(h), guests.len());
+        for (step, guest) in plan.iter().zip(guests) {
+            let (split, leaf) = (self.key(), self.key());
+            if n.borrow_mut().split(panes[step.target], !step.horizontal, split, leaf) {
+                panes.push(leaf);
+                self.move_session_to_pane(*guest, &tab, leaf);
+            }
+        }
+        self.focus_pane(&tab, panes[0]);
+        self.select(tab.key);
+    }
     /// Closes a pane; its session goes back to a tab of its own.
     pub fn close_pane(&self, tab: &Rc<Tab>, pane: PaneId) {
         let TabKind::Panes(n) = &tab.kind else { return };

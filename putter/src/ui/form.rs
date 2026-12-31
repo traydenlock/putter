@@ -131,7 +131,37 @@ pub struct Form<'a, 'b> {
     dirty: bool,
     /// Rows are only drawn when their title matches this text.
     pub filter: String,
+    /// Leaves out the title bar.
+    pub bare: bool,
+    /// The content fills the window instead of scrolling as a whole.
+    pub fill: bool,
     matches: usize,
+}
+
+/// A row of a list with a selection.
+#[derive(Default, Clone)]
+pub struct Row {
+    pub icon: String,
+    pub title: String,
+    pub subtitle: String,
+    pub marks: Vec<String>,
+    pub buttons: Vec<(&'static str, &'static str)>,
+    /// Text at the right.
+    pub end: String,
+}
+impl Row {
+    pub fn new(icon: impl Into<String>, title: impl Into<String>, subtitle: impl Into<String>) -> Self {
+        Self { icon: icon.into(), title: title.into(), subtitle: subtitle.into(), ..Self::default() }
+    }
+}
+/// What happened in such a list.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct ListHit {
+    pub clicked: Option<usize>,
+    /// The row that was pressed twice.
+    pub opened: Option<usize>,
+    /// The row and the button in it.
+    pub button: Option<(usize, usize)>,
 }
 
 /// What happened to a list row.
@@ -148,6 +178,8 @@ pub struct Drawn {
 }
 
 const INNER: f32 = 14.;
+/// Added to the row number of a double click.
+const TWICE: usize = 1 << 32;
 
 impl<'a, 'b> Form<'a, 'b> {
     fn new(window: &'a mut Window, cx: &'a mut Context<'b, MainView>, mem: &'a mut Mem) -> Self {
@@ -174,6 +206,8 @@ impl<'a, 'b> Form<'a, 'b> {
             cancels: false,
             dirty: false,
             filter: String::new(),
+            bare: false,
+            fill: false,
             matches: 0,
         }
     }
@@ -275,6 +309,8 @@ impl<'a, 'b> Form<'a, 'b> {
                 .into_any_element();
         }
         let scroll = self.scroll_handle(0);
+        let fill = self.fill;
+        let bare = self.bare;
         let mut end = std::mem::take(&mut self.end);
         if !self.cancels {
             let inbox = self.mem.inbox.clone();
@@ -295,8 +331,7 @@ impl<'a, 'b> Form<'a, 'b> {
             .bg(p.dialog)
             .overflow_hidden()
             .shadow_xl()
-            .child(
-                div()
+            .when(!bare, |d| d.child(div()
                     .flex()
                     .flex_none()
                     .items_center()
@@ -314,8 +349,7 @@ impl<'a, 'b> Form<'a, 'b> {
                                 d.child(div().text_size(px(12.)).text_color(p.dim).child(self.subtitle))
                             }),
                     )
-                    .child(div().flex().flex_1().justify_end().gap(px(6.)).children(end)),
-            )
+                    .child(div().flex().flex_1().justify_end().gap(px(6.)).children(end)),))
             .child(
                 div()
                     .relative()
@@ -338,11 +372,13 @@ impl<'a, 'b> Form<'a, 'b> {
                                     .flex_col()
                                     .flex_none()
                                     .w_full()
-                                    .max_w(px(if w > 800. { w } else { 640. }))
+                                    .when(bare, |d| d.pt(px(12.)))
+                                    .when(fill, |d| d.h_full().min_h_0())
+                                    .when(!fill, |d| d.max_w(px(if w > 800. { w } else { 640. })))
                                     .mx_auto()
                                     .px(px(18.))
                                     .pt(px(8.))
-                                    .pb(px(24.))
+                                    .pb(px(if fill { 14. } else { 24. }))
                                     .gap(px(18.))
                                     .children(body),
                             ),
@@ -881,6 +917,184 @@ impl<'a, 'b> Form<'a, 'b> {
         self.add(r);
         hit
     }
+    /// A list whose rows can be selected. It scrolls in `height` pixels, or
+    /// takes the room that is left when that is 0.
+    pub fn list(&mut self, key: impl Hash, height: f32, selected: Option<usize>, rows: &[Row], reveal: bool) -> ListHit {
+        let id = self.id(("list", key));
+        let p = pal();
+        let mut hit = ListHit::default();
+        while let Some(e) = self.event(id) {
+            if let Ev::Pick(n) = e {
+                if n >= TWICE {
+                    hit.opened = Some(n - TWICE);
+                } else {
+                    hit.clicked = Some(n);
+                }
+            }
+        }
+        let scroll = self.scroll_handle(id);
+        if reveal && let Some(s) = selected {
+            scroll.scroll_to_item(s);
+        }
+        let mut all = Vec::with_capacity(rows.len());
+        for (i, r) in rows.iter().enumerate() {
+            let inbox = self.mem.inbox.clone();
+            let mut row = div()
+                .id(("list-row", i))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .px(px(10.))
+                .py(px(6.))
+                .min_h(px(36.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|d| d.bg(p.hover))
+                .when(selected == Some(i), |d| d.bg(p.button))
+                .on_click(move |e: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let twice = e.click_count() == 2;
+                    inbox.push(id, Ev::Pick(if twice { i + TWICE } else { i }));
+                })
+                .when(!r.icon.is_empty(), |d| d.child(super::sidebar::item_icon(&r.icon, 16., p.fg)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().child(r.title.clone()))
+                        .when(!r.subtitle.is_empty(), |d| {
+                            d.child(div().truncate().text_size(px(12.)).text_color(p.dim).child(r.subtitle.clone()))
+                        }),
+                )
+                .children(r.marks.iter().filter(|m| !m.is_empty()).map(|m| {
+                    div()
+                        .flex_none()
+                        .px(px(7.))
+                        .rounded(px(7.))
+                        .bg(fade(p.accent, 0.25))
+                        .text_size(px(12.))
+                        .child(m.clone())
+                }))
+                .when(!r.end.is_empty(), |d| {
+                    d.child(div().flex_none().text_size(px(12.5)).text_color(p.dim).child(r.end.clone()))
+                });
+            for (n, (name, hint)) in r.buttons.iter().enumerate() {
+                let b = id.wrapping_add((i as u64 + 1) * 64 + n as u64);
+                if self.clicked(b) {
+                    hit.button = Some((i, n));
+                }
+                row = row.child(
+                    super::flat_button(("list-button", b), name).tooltip(tip(i18n(hint))).on_click(self.on_click(b)),
+                );
+            }
+            all.push(row);
+        }
+        self.add(
+            div()
+                .relative()
+                .w_full()
+                .when(height > 0., |d| d.max_h(px(height)))
+                .when(height <= 0., |d| d.flex_1().min_h_0())
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id(("list", id))
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .min_h_0()
+                        .when(height <= 0., |d| d.flex_1())
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .children(all),
+                )
+                .vertical_scrollbar(&scroll),
+        );
+        hit
+    }
+    /// Two columns that fill the window, the left one `width` wide.
+    pub fn sides<R>(&mut self, width: f32, left: impl FnOnce(&mut Self) -> R, right: impl FnOnce(&mut Self)) -> R {
+        self.fill = true;
+        let p = pal();
+        let mut r = None;
+        let l = self.collect(|f| r = Some(left(f)));
+        let c = self.collect(right);
+        self.add(
+            div()
+                .flex()
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .w(px(width))
+                        .min_h_0()
+                        .gap(px(10.))
+                        .pr(px(12.))
+                        .border_r_1()
+                        .border_color(p.line)
+                        .children(l),
+                )
+                .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().gap(px(10.)).children(c)),
+        );
+        r.expect("the left side was drawn")
+    }
+    /// Read-only text that fills the room that is left.
+    pub fn text_view(&mut self, t: &str) {
+        let p = pal();
+        let id = self.id("text-view");
+        let scroll = self.scroll_handle(id);
+        let lines: Rc<Vec<SharedString>> = Rc::new(t.lines().map(|l| SharedString::from(l.to_string())).collect());
+        let _ = scroll;
+        self.add(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .p(px(8.))
+                .rounded(px(9.))
+                .bg(p.view)
+                .font_family(super::mono())
+                .text_size(px(12.5))
+                .child(
+                    uniform_list(("text-view", id), lines.len(), move |range, _, _| {
+                        range
+                            .map(|i| div().h(px(18.)).whitespace_nowrap().child(lines[i].clone()))
+                            .collect::<Vec<_>>()
+                    })
+                    .size_full(),
+                ),
+        );
+    }
+    /// A field for an icon: its name or an emoji, with a chooser.
+    pub fn icon_field(&mut self, title: &str, subtitle: &str, value: &mut String, hint: &str) -> bool {
+        let id = self.id(("icon", title));
+        let typed = self.entry_hint(title, subtitle, value, hint);
+        let mut hit = typed;
+        if let Some(Ev::Text(t)) = self.event(id) {
+            *value = t;
+            self.changed = true;
+            hit = true;
+        }
+        let shown = value.trim();
+        let name = if shown.is_empty() { "image" } else { shown };
+        let pressed = self.item(("icon", title), name, &i18n("Choose Icon"), "", &[], &[], true).clicked;
+        if pressed {
+            let inbox = self.mem.inbox.clone();
+            super::dialogs::icon_picker::open(value.clone(), move |v| inbox.push(id, Ev::Text(v)));
+        }
+        hit
+    }
     pub fn combo<S: AsRef<str>>(
         &mut self,
         title: &str,
@@ -1156,13 +1370,19 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     /// A search field without a card.
     pub fn search(&mut self, hint: &str, value: &mut String) -> bool {
+        let old = value.clone();
+        self.search_enter(hint, value) || *value != old
+    }
+    /// The same; true when Enter was pressed in it.
+    pub fn search_enter(&mut self, hint: &str, value: &mut String) -> bool {
         let id = self.id(("search", hint));
-        let (state, hit) = self.input(id, value, &i18n(hint), false);
+        let (state, _) = self.input(id, value, &i18n(hint), false);
         let enter = self.submitted(id);
         let p = pal();
         self.add(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .w_full()
                 .h(px(36.))
@@ -1173,7 +1393,7 @@ impl<'a, 'b> Form<'a, 'b> {
                 .child(icon("search", 16., p.dim))
                 .child(Input::new(&state).appearance(false).cleanable(true).w_full().px(px(0.))),
         );
-        hit || enter
+        enter
     }
     /// Several lines of text.
     pub fn area(&mut self, title: &str, value: &mut String, rows: u32) -> bool {

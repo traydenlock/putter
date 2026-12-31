@@ -128,8 +128,8 @@ impl Dialog for Quick {
         }
     }
 }
-pub fn open(link: Option<ConnectionLink>) {
-    let mut q = Quick {
+fn empty() -> Quick {
+    Quick {
         templates: read(|s| s.get_all_templates()).unwrap_or_default(),
         template: 0,
         protocol: 0,
@@ -138,7 +138,25 @@ pub fn open(link: Option<ConnectionLink>) {
         port_set: false,
         username: String::new(),
         password: String::new(),
+    }
+}
+/// Opens the dialog for a quick connection from the history.
+pub fn again(protocol: &str, host: &str, port: u16, username: Option<String>) {
+    let mut q = empty();
+    q.protocol = match protocol {
+        "rdp" => 1,
+        "vnc" => 2,
+        "telnet" => 3,
+        _ => 0,
     };
+    q.host = host.to_string();
+    q.port = port;
+    q.port_set = true;
+    q.username = username.unwrap_or_default();
+    crate::ui::open(q);
+}
+pub fn open(link: Option<ConnectionLink>) {
+    let mut q = empty();
     if let Some(l) = link {
         q.protocol = index(l.protocol());
         q.host = l.host().to_string();

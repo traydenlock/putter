@@ -111,6 +111,7 @@ fn terminal_page(w: &Rc<MainWindow>, id: Uuid, t: &Terminal, focused: bool, on_p
         .flex()
         .flex_col()
         .size_full()
+        .children(super::dialogs::find::shown(id))
         .child(
             div()
                 .id(("term", id.as_u64_pair().0))

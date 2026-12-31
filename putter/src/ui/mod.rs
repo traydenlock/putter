@@ -191,6 +191,10 @@ pub fn open(d: impl Dialog + 'static) {
         cx.notify();
     });
 }
+/// The size of the main window.
+pub fn last_size() -> (f32, f32) {
+    LAST_SIZE.get().map_or((1200., 800.), |(s, _)| (s.width.into(), s.height.into()))
+}
 pub fn close_overlay_sidebar() {
     if OVERLAY.get()
         && let Some(w) = crate::window::main_window()
@@ -489,6 +493,7 @@ pub struct MainView {
     modals: Vec<Modal>,
     toasts: Vec<Toast>,
     next_toast: u64,
+    pub find: Option<dialogs::find::Bar>,
     pub overview_open: bool,
     pub overview_filter: String,
     lock_field: Option<Entity<InputState>>,
@@ -632,6 +637,7 @@ impl MainView {
             modals: vec![],
             toasts: vec![],
             next_toast: 0,
+            find: None,
             overview_open: false,
             overview_filter: String::new(),
             lock_field: None,
@@ -826,12 +832,19 @@ impl MainView {
         if self.overview_open {
             return self.overview_key(k, window, cx);
         }
+        let finding = self.find.as_ref().is_some_and(|b| b.focused(window));
+        if finding {
+            if let Some(used) = self.find_key(k, window, cx) {
+                return used;
+            }
+            self.area = Area::Search;
+        }
         if self.search.focus_handle(cx).is_focused(window) {
             self.area = Area::Search;
             if self.search_key(k, window, cx) {
                 return true;
             }
-        } else if self.area == Area::Search {
+        } else if self.area == Area::Search && !finding {
             self.area = Area::Sidebar;
         }
         if self.area == Area::Sidebar && self.tree_key(k, window, cx) {
@@ -1655,9 +1668,10 @@ impl Render for MainView {
         .into_iter()
         .flatten()
         .collect();
+        self.draw_find(window, cx);
         let content = if self.overview_open { self.overview(cx) } else { self.content(window, cx) };
         let side_width = self.side_width.min(f32::from(size.width) - 60.);
-        let sidebar = show_side.then(|| {
+        let sidebar = (show_side && !narrow).then(|| {
             let bar = self.render_sidebar(side_width, window, cx);
             div()
                 .relative()

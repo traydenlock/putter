@@ -83,6 +83,8 @@ pub struct Inner {
     pub title: RefCell<Option<String>>,
     pub marks: RefCell<Vec<PromptMark>>,
     pub search: RefCell<Option<RegexSearch>>,
+    /// Marks every match of the search.
+    pub search_all: RefCell<Option<rustconn_core::CompiledHighlightRules>>,
     pub search_hit: RefCell<Option<alacritty_terminal::term::search::Match>>,
     pub highlight: RefCell<Option<rustconn_core::CompiledHighlightRules>>,
     pub wants_focus: Cell<bool>,
@@ -150,6 +152,7 @@ impl Terminal {
             title: RefCell::default(),
             marks: RefCell::default(),
             search: RefCell::default(),
+            search_all: RefCell::default(),
             search_hit: RefCell::default(),
             highlight: RefCell::default(),
             wants_focus: Cell::new(false),

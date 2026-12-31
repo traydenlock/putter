@@ -254,7 +254,7 @@ impl Dialog for NewGroup {
         let mut go = f.header_end("Create", true);
         f.group("Group Details", "", |f| {
             go |= f.entry_enter("Name", &mut self.name);
-            f.entry_hint("Icon", "", &mut self.icon, &i18n(ICON_HINT));
+            f.icon_field("Icon", "", &mut self.icon, &i18n(ICON_HINT));
             f.pick("Parent", "Optional - leave empty for root level", &mut self.parent, &parents(None));
             f.switch("Create Another", "", &mut self.another);
         });
@@ -410,7 +410,7 @@ impl EditGroup {
     fn identity(&mut self, f: &mut Form) {
         f.group("Group Details", "", |f| {
             f.entry("Name", &mut self.g.name);
-            f.entry_hint("Icon", "", &mut self.icon, &i18n(ICON_HINT));
+            f.icon_field("Icon", "", &mut self.icon, &i18n(ICON_HINT));
             environment(f, "Inherit takes the environment of the parent group", &mut self.g.environment);
             f.pick("Parent", "Moving a group moves all its content", &mut self.g.parent_id, &parents(Some(self.g.id)));
         });
