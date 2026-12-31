@@ -303,6 +303,9 @@ impl TerminalNotebook {
 
     /// Whether a recording is currently running.
     #[must_use]
+    pub fn is_script_recording_of(&self, id: Uuid) -> bool {
+        self.script_recording.borrow().as_ref().is_some_and(|r| r.session_id == id)
+    }
     pub fn is_script_recording(&self) -> bool {
         self.script_recording.borrow().is_some()
     }

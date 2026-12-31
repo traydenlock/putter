@@ -182,7 +182,9 @@ pub fn action_for(k: &Keystroke) -> Option<String> {
 
 /// The first combination of an action, for menus and tooltips.
 pub fn label_for(action: &str) -> Option<String> {
-    BOUND.with(|b| b.borrow().iter().find(|(n, _)| n == action).map(|(_, a)| a.label()))
+    let plain = |n: &str| n.split_once('.').map_or(n, |x| x.1).to_string();
+    let want = plain(action);
+    BOUND.with(|b| b.borrow().iter().find(|(n, _)| plain(n) == want).map(|(_, a)| a.label()))
 }
 
 /// The label of stored combinations (`a|b`).

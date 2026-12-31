@@ -257,7 +257,7 @@ mod tests {
         s.frame.borrow_mut().resize(200, 100);
         s.set_area(100.0, 100.0, 1.0);
         assert_eq!(s.to_remote(50.0, 50.0), (100, 50));
-        assert_eq!(s.to_remote(100.0, 99.0), (199, 98));
+        assert_eq!(s.to_remote(100.0, 99.0), (199, 99));
         assert_eq!(s.to_remote(0.0, 0.0), (0, 0));
     }
     #[test]

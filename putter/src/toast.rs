@@ -52,6 +52,20 @@ pub fn show_warning_toast_with_action_on_active_window(m: &str, label: &str, act
 pub fn show_toast_with_action_on_window(_: &Window, m: &str, label: &str, action: &str) {
     show_warning_toast_with_action_on_active_window(m, label, action);
 }
+fn show_undo(m: &str, action: String) {
+    show(
+        m,
+        ToastType::Info,
+        Some((crate::i18n::i18n("Undo"), Rc::new(move || crate::ui::run_action(&action)))),
+    );
+}
+/// `target` names the deleted item, as `win.undo-delete` reads it.
+pub fn show_undo_toast_on_window(_: &Window, m: &str, target: &str) {
+    show_undo(m, format!("undo-delete::{target}"));
+}
+pub fn show_undo_many_toast_on_window(_: &Window, m: &str, target: &str) {
+    show_undo(m, format!("undo-delete-many::{target}"));
+}
 pub fn show_missing_cli_toast(_: &Window, m: &str) {
     show_warning_toast_with_action_on_active_window(
         m,

@@ -1,0 +1,545 @@
+//! Runs the source of a dynamic folder and stores what it lists.
+use super::*;
+
+impl MainWindow {
+    /// Refreshes the dynamic folder `group_id` from its source: runs its
+    /// script, or lists the guests of its Proxmox VE host with the folder's
+    /// credentials, then replaces its generated connections.
+    ///
+    /// Shared by the folder's **Refresh** and the Proxmox folder a new
+    /// connection creates. `password`, when given, is used for a Proxmox host
+    /// instead of reading the folder's from the secret backend: the wizard
+    /// passes the one just typed, whose vault write may not have finished.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one refresh read top to bottom: gather the config, resolve the login, run off the GTK thread, apply the plan"
+    )]
+    pub(crate) fn refresh_dynamic_folder(
+        state: &SharedAppState,
+        sidebar: &SharedSidebar,
+        toast: &SharedToastOverlay,
+        group_id: uuid::Uuid,
+        password: Option<secrecy::SecretString>,
+    ) {
+        let (config, group_name) = {
+            let Ok(state_ref) = state.try_borrow() else {
+                return;
+            };
+            let Some(group) = state_ref.get_group(group_id) else {
+                return;
+            };
+            (group.dynamic_folder.clone(), group.name.clone())
+        };
+
+        let Some(config) = config else {
+            return;
+        };
+
+        let state_for_task = state.clone();
+        let sidebar_for_task = sidebar.clone();
+        let toast_for_task = toast.clone();
+        // A retry after a changed host key was removed uses the same password.
+        let retry_password = password.clone();
+
+        let proxmox_source = config.proxmox.clone();
+        // Run the script, or the Proxmox discovery, off the GTK thread
+        let start_refresh = move |login: rustconn_core::proxmox::SshLogin| {
+            crate::utils::spawn_blocking_with_callback(
+                move || {
+                    crate::async_utils::with_runtime(|rt| {
+                        rt.block_on(rustconn_core::dynamic_folder::execute(&config, &login))
+                    })
+                },
+                move |result| {
+                    let result = match result {
+                        Ok(inner) => inner,
+                        Err(rt_err) => {
+                            let msg = crate::i18n::i18n_f(
+                                "Dynamic folder '{}' failed: {}",
+                                &[&group_name, &rt_err],
+                            );
+                            toast_for_task.show_error(&msg);
+                            return;
+                        }
+                    };
+                    match result {
+                        Ok(folder_result) => {
+                            let count = folder_result.entries.len();
+                            let warnings = folder_result.warnings.clone();
+
+                            // Convert entries to connections and update state
+                            if let Ok(mut state_mut) = state_for_task.try_borrow_mut() {
+                                // Remove old dynamic connections across the
+                                // folder's whole subtree, a previous refresh may
+                                // have placed entries in sub-groups (via their
+                                // `group` path), not only directly under the base.
+                                let subtree = rustconn_core::dynamic_folder::descendant_group_ids(
+                                    group_id,
+                                    &state_mut.list_groups_owned(),
+                                );
+                                let old_dynamic: Vec<rustconn_core::models::Connection> = state_mut
+                                    .connection_manager()
+                                    .list_connections()
+                                    .into_iter()
+                                    .filter(|c| {
+                                        c.is_dynamic
+                                            && c.group_id.is_some_and(|g| subtree.contains(&g))
+                                    })
+                                    .cloned()
+                                    .collect();
+                                for conn_id in old_dynamic.iter().map(|c| c.id) {
+                                    // best-effort: failure to remove a stale dynamic
+                                    // connection should not block the refresh; the
+                                    // overall result is still surfaced via toast.
+                                    if let Err(e) =
+                                        state_mut.connection_manager().delete_connection(conn_id)
+                                    {
+                                        tracing::warn!(
+                                            connection = %conn_id,
+                                            error = %e,
+                                            "failed to remove stale dynamic connection"
+                                        );
+                                    }
+                                }
+
+                                // Materialise the refresh: create any sub-groups
+                                // the entries' `group` paths ask for (idempotent,
+                                // stable ids, skip existing), then the connections,
+                                // with the credentials the user set on the ones
+                                // they replace.
+                                let mut plan = rustconn_core::dynamic_folder::plan_dynamic_refresh(
+                                    group_id,
+                                    &folder_result.entries,
+                                );
+                                rustconn_core::dynamic_folder::keep_user_credentials(
+                                    &mut plan,
+                                    &folder_result.entries,
+                                    &old_dynamic,
+                                );
+                                // A node of a Proxmox cluster is an ordinary
+                                // connection: made once, then left as the user
+                                // edits it, and removed when the node is gone.
+                                let previous_standalone = state_mut
+                                    .get_group(group_id)
+                                    .and_then(|g| g.dynamic_folder.as_ref())
+                                    .map(|df| df.standalone_connections.clone())
+                                    .unwrap_or_default();
+                                let standalone = rustconn_core::dynamic_folder::settle_standalone(
+                                    &mut plan,
+                                    &previous_standalone,
+                                    &state_mut.connection_manager().list_connections_owned(),
+                                    &subtree,
+                                    folder_result.keep_unlisted_standalone,
+                                );
+                                for conn_id in &standalone.delete {
+                                    if let Err(e) =
+                                        state_mut.connection_manager().delete_connection(*conn_id)
+                                    {
+                                        tracing::warn!(
+                                            connection = %conn_id,
+                                            error = %e,
+                                            "failed to remove a connection whose entry is gone"
+                                        );
+                                    }
+                                }
+                                let existing_group_ids: std::collections::HashSet<uuid::Uuid> =
+                                    state_mut.list_groups().iter().map(|g| g.id).collect();
+                                for subgroup in plan.subgroups {
+                                    if !existing_group_ids.contains(&subgroup.id) {
+                                        if let Err(e) = state_mut
+                                            .connection_manager()
+                                            .create_group_from(subgroup)
+                                        {
+                                            tracing::warn!(
+                                                error = %e,
+                                                "failed to create dynamic sub-group during refresh"
+                                            );
+                                        }
+                                    } else if let Some(updated) =
+                                        state_mut.get_group(subgroup.id).and_then(|existing| {
+                                            rustconn_core::dynamic_folder::subgroup_icon_update(
+                                                existing, &subgroup,
+                                            )
+                                        })
+                                        && let Err(e) = state_mut
+                                            .connection_manager()
+                                            .update_group(updated.id, updated)
+                                    {
+                                        tracing::warn!(
+                                            error = %e,
+                                            "failed to set a dynamic sub-group's icon during refresh"
+                                        );
+                                    }
+                                }
+                                for conn in plan.connections {
+                                    if let Err(e) = state_mut.create_connection(conn) {
+                                        tracing::warn!(
+                                            error = %e,
+                                            "failed to create dynamic connection during refresh"
+                                        );
+                                    }
+                                }
+
+                                // Sweep sub-groups a previous refresh created that
+                                // no entry lands in any more, so an upstream
+                                // reorganisation does not leave dead folders in the
+                                // sidebar. Only refresh-created folders qualify, a
+                                // folder the user made by hand is left alone.
+                                let stale_subgroups =
+                                    rustconn_core::dynamic_folder::empty_dynamic_subgroup_ids(
+                                        group_id,
+                                        &state_mut.list_groups_owned(),
+                                        &state_mut.connection_manager().list_connections_owned(),
+                                    );
+                                for subgroup_id in stale_subgroups {
+                                    if let Err(e) =
+                                        state_mut.connection_manager().delete_group(subgroup_id)
+                                    {
+                                        tracing::warn!(
+                                            group = %subgroup_id,
+                                            error = %e,
+                                            "failed to remove empty dynamic sub-group"
+                                        );
+                                    }
+                                }
+
+                                // Update group's last_refreshed_at
+                                if let Some(mut group) = state_mut.get_group(group_id).cloned()
+                                    && let Some(ref mut df) = group.dynamic_folder
+                                {
+                                    df.last_refreshed_at = Some(chrono::Utc::now());
+                                    df.last_error = None;
+                                    df.standalone_connections = standalone.ids;
+                                    if let Err(e) =
+                                        state_mut.connection_manager().update_group(group_id, group)
+                                    {
+                                        tracing::warn!(
+                                            group = %group_id,
+                                            error = %e,
+                                            "failed to record dynamic folder refresh timestamp"
+                                        );
+                                    }
+                                }
+
+                                drop(state_mut);
+                                Self::reload_sidebar_preserving_state(
+                                    &state_for_task,
+                                    &sidebar_for_task,
+                                );
+                            }
+
+                            // Show warnings if any
+                            for warning in &warnings {
+                                tracing::warn!(group = %group_name, %warning, "Dynamic folder warning");
+                            }
+
+                            let msg = crate::i18n::i18n_f(
+                                "Refreshed '{}': {} connections generated",
+                                &[&group_name, &count.to_string()],
+                            );
+                            toast_for_task.show_success(&msg);
+                        }
+                        Err(e) => {
+                            let error_msg = e.to_string();
+                            tracing::error!(group = %group_name, error = %error_msg, "Dynamic folder refresh failed");
+
+                            // Update group's last_error
+                            if let Ok(mut state_mut) = state_for_task.try_borrow_mut()
+                                && let Some(mut group) = state_mut.get_group(group_id).cloned()
+                                && let Some(ref mut df) = group.dynamic_folder
+                            {
+                                df.last_error = Some(error_msg.clone());
+                                if let Err(e) =
+                                    state_mut.connection_manager().update_group(group_id, group)
+                                {
+                                    tracing::warn!(
+                                        group = %group_id,
+                                        error = %e,
+                                        "failed to record dynamic folder error state"
+                                    );
+                                }
+                            }
+
+                            let msg = crate::i18n::i18n_f(
+                                "Dynamic folder '{}' failed: {}",
+                                &[&group_name, &error_msg],
+                            );
+                            if let rustconn_core::dynamic_folder::DynamicFolderError::ProxmoxHostKeyChanged {
+                                change,
+                                ..
+                            } = e
+                            {
+                                Self::confirm_changed_host_key(
+                                    HostKeyRetry {
+                                        state: state_for_task,
+                                        sidebar: sidebar_for_task,
+                                        toast: toast_for_task,
+                                        group_id,
+                                        password: retry_password,
+                                    },
+                                    *change,
+                                    msg,
+                                );
+                            } else {
+                                toast_for_task.show_error(&msg);
+                            }
+                        }
+                    }
+                },
+            );
+        };
+
+        let Some(source) = proxmox_source else {
+            start_refresh(rustconn_core::proxmox::SshLogin::default());
+            return;
+        };
+        // A Proxmox folder logs in with the credentials its connections
+        // inherit: the key, agent and jump host from the group chain now,
+        // the folder's saved password from the secret backend.
+        let Ok(state_ref) = state.try_borrow() else {
+            return;
+        };
+        let probe = rustconn_core::proxmox::folder_probe(&source, group_id);
+        let mut login = rustconn_core::proxmox::folder_login(
+            &probe,
+            &state_ref.list_groups_owned(),
+            &state_ref.list_connections_owned(),
+            &state_ref.settings().network,
+        );
+        if password.is_some() {
+            login.password = password;
+            drop(state_ref);
+            start_refresh(login);
+            return;
+        }
+        state_ref.spawn_credential_resolution_for(probe, move |result| {
+            if let Ok(rustconn_core::sync::CredentialResolutionResult::Resolved(creds)) = result {
+                use secrecy::ExposeSecret;
+                login.password = creds.password.filter(|p| !p.expose_secret().is_empty());
+            }
+            start_refresh(login);
+        });
+    }
+
+    /// Shows the "Host Key Changed" dialog for the changed host key `change`
+    /// reported for a Proxmox VE folder refresh, as the RDP "Certificate
+    /// changed" dialog does for a certificate.
+    ///
+    /// The new key is first fetched with `ssh-keyscan`, which trusts nothing.
+    /// When that works the dialog shows its algorithm and fingerprint, and on
+    /// confirm exactly that key replaces the old entry in the `known_hosts`
+    /// file ssh read. When it cannot be fetched (a host behind a jump host, no
+    /// `ssh-keyscan`, no answer) the dialog says why and offers only the
+    /// removal of the old entry. Either way the refresh then runs again with
+    /// the same strict host key checking. Cancel shows `failure` as the
+    /// refresh would have and changes nothing.
+    fn confirm_changed_host_key(
+        retry: HostKeyRetry,
+        change: rustconn_core::ssh_host_key::ChangedHostKey,
+        failure: String,
+    ) {
+        use rustconn_core::ssh_host_key::HostKeyReview;
+        let window = crate::gtk4::Widget;
+        let lookup = change.clone();
+        crate::utils::spawn_blocking_with_callback(
+            move || rustconn_core::ssh_host_key::review_change(&lookup),
+            move |review| match review {
+                HostKeyReview::Replace {
+                    key,
+                    old_fingerprint,
+                } => Self::offer_host_key_replace(
+                    &window,
+                    retry,
+                    change,
+                    key,
+                    old_fingerprint,
+                    failure,
+                ),
+                HostKeyReview::Unchanged { key } => {
+                    crate::alert::show_alert(
+                        &window,
+                        &crate::i18n::i18n("Host Key Not Changed"),
+                        &crate::i18n::i18n_f(
+                            "The key {} sends to this computer ({} {}) is the one already in {}, so the key did not change and nothing was removed. ssh may reach the host another way, for example through a jump host in your ssh configuration.",
+                            &[
+                                change.host(),
+                                key.algorithm(),
+                                key.fingerprint(),
+                                &change.known_hosts().display().to_string(),
+                            ],
+                        ),
+                    );
+                    retry.toast.show_error(&failure);
+                }
+                HostKeyReview::RemoveOnly {
+                    reason,
+                    old_fingerprint,
+                } => Self::offer_host_key_removal(
+                    &window,
+                    retry,
+                    change,
+                    &reason,
+                    old_fingerprint,
+                    failure,
+                ),
+            },
+        );
+    }
+
+    /// The dialog for a changed key whose new key was scanned: shows it and,
+    /// on confirm, writes exactly that key in place of the old one.
+    fn offer_host_key_replace(
+        window: &crate::gtk4::Window,
+        retry: HostKeyRetry,
+        change: rustconn_core::ssh_host_key::ChangedHostKey,
+        key: rustconn_core::ssh_host_key::ScannedKey,
+        old_fingerprint: Option<String>,
+        failure: String,
+    ) {
+        let unknown = crate::i18n::i18n("unknown");
+        let body = crate::i18n::i18n_f(
+            "The host key of {} differs from the one on record. Someone may be intercepting the connection, or the server was reinstalled. Check the new fingerprint with the server's administrator before you continue.\n\nNew key: {} {}\nPreviously trusted: {}\nKnown hosts file: {}\n\nReplacing removes the old entry for {} from this file and adds only the key shown here. The refresh then runs again and accepts no other key.",
+            &[
+                change.host(),
+                key.algorithm(),
+                key.fingerprint(),
+                old_fingerprint.as_deref().unwrap_or(&unknown),
+                &change.known_hosts().display().to_string(),
+                change.host(),
+            ],
+        );
+        // The fingerprint the user is shown is the one the replace must match.
+        let shown = key.fingerprint().to_owned();
+        let retry = std::rc::Rc::new(std::cell::RefCell::new(Some(retry)));
+        crate::alert::show_confirm(
+            window,
+            &crate::i18n::i18n("Host Key Changed"),
+            &body,
+            &crate::i18n::i18n("Replace Key and Retry"),
+            true,
+            move |accepted| {
+                let Some(retry) = retry.borrow_mut().take() else {
+                    return;
+                };
+                if !accepted {
+                    retry.toast.show_error(&failure);
+                    return;
+                }
+                let (target, key, shown) = (change.clone(), key.clone(), shown.clone());
+                crate::utils::spawn_blocking_with_callback(
+                    move || rustconn_core::ssh_host_key::replace_host_key(&target, &key, &shown),
+                    move |replaced| match replaced {
+                        Ok(_) => retry.run(),
+                        Err(e) => {
+                            tracing::error!(%e, "Could not replace the changed host key");
+                            retry.toast.show_error(&crate::i18n::i18n_f(
+                                "Could not replace the host key: {}",
+                                &[&e.to_string()],
+                            ));
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    /// The dialog for a changed key whose new key could not be scanned:
+    /// says why, and on confirm only removes the old entry.
+    fn offer_host_key_removal(
+        window: &crate::gtk4::Window,
+        retry: HostKeyRetry,
+        change: rustconn_core::ssh_host_key::ChangedHostKey,
+        reason: &rustconn_core::ssh_host_key::HostKeyScanError,
+        old_fingerprint: Option<String>,
+        failure: String,
+    ) {
+        let unknown = crate::i18n::i18n("unknown");
+        let reported = match (change.new_fingerprint(), change.key_type()) {
+            (Some(fp), Some(kind)) => format!("{fp} ({kind})"),
+            (Some(fp), None) => fp.to_owned(),
+            (None, _) => unknown.clone(),
+        };
+        let body = crate::i18n::i18n_f(
+            "The host key of {} differs from the one on record. Someone may be intercepting the connection, or the server was reinstalled. Check the new fingerprint with the server's administrator before you continue.\n\nFingerprint ssh reported: {}\nPreviously trusted: {}\nKnown hosts file: {}\n\nThe new key could not be fetched to show it here: {}. Removing the old key does not trust the new one: connect to {} once over SSH and accept the new key, then refresh again.",
+            &[
+                change.host(),
+                &reported,
+                old_fingerprint.as_deref().unwrap_or(&unknown),
+                &change.known_hosts().display().to_string(),
+                &scan_failure_text(reason),
+                change.host(),
+            ],
+        );
+        let retry = std::rc::Rc::new(std::cell::RefCell::new(Some(retry)));
+        crate::alert::show_confirm(
+            window,
+            &crate::i18n::i18n("Host Key Changed"),
+            &body,
+            &crate::i18n::i18n("Remove Old Key and Retry"),
+            true,
+            move |accepted| {
+                let Some(retry) = retry.borrow_mut().take() else {
+                    return;
+                };
+                if !accepted {
+                    retry.toast.show_error(&failure);
+                    return;
+                }
+                let target = change.clone();
+                crate::utils::spawn_blocking_with_callback(
+                    move || rustconn_core::ssh_host_key::remove_host_key(&target),
+                    move |removed| match removed {
+                        Ok(()) => retry.run(),
+                        Err(e) => {
+                            tracing::error!(%e, "Could not remove the changed host key");
+                            retry.toast.show_error(&crate::i18n::i18n_f(
+                                "Could not remove the old host key: {}",
+                                &[&e.to_string()],
+                            ));
+                        }
+                    },
+                );
+            },
+        );
+    }
+}
+
+/// Why the new host key could not be shown, for the dialog.
+fn scan_failure_text(reason: &rustconn_core::ssh_host_key::HostKeyScanError) -> String {
+    use crate::i18n::i18n;
+    use rustconn_core::ssh_host_key::HostKeyScanError;
+    match reason {
+        HostKeyScanError::NotDirect => i18n("the host is reached through a jump host"),
+        HostKeyScanError::Unscannable => i18n("the host name cannot be scanned"),
+        HostKeyScanError::KeyscanMissing => i18n("ssh-keyscan is not installed"),
+        HostKeyScanError::Spawn(_) => i18n("ssh-keyscan could not be started"),
+        HostKeyScanError::TimedOut => i18n("the host did not answer in time"),
+        HostKeyScanError::NoKey => i18n("the host sent no host key"),
+        HostKeyScanError::Mismatch => {
+            i18n("the key this computer received differs from the one ssh received")
+        }
+    }
+}
+
+/// What a dynamic folder refresh needs to run again after the user replaced
+/// or removed a changed host key.
+struct HostKeyRetry {
+    state: SharedAppState,
+    sidebar: SharedSidebar,
+    toast: SharedToastOverlay,
+    group_id: uuid::Uuid,
+    password: Option<secrecy::SecretString>,
+}
+
+impl HostKeyRetry {
+    /// Runs the refresh again, as strict about host keys as the first run.
+    fn run(self) {
+        MainWindow::refresh_dynamic_folder(
+            &self.state,
+            &self.sidebar,
+            &self.toast,
+            self.group_id,
+            self.password,
+        );
+    }
+}

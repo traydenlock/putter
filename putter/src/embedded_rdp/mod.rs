@@ -109,7 +109,7 @@ pub struct Inner {
     requested: Cell<(u32, u32)>,
     hook: Cell<Option<RdpKeyboardHook>>,
     held: RefCell<Vec<Key>>,
-    snippets: RefCell<Vec<(String, String)>>,
+    snippets: RefCell<Vec<Snippet>>,
     refused_folders: RefCell<Vec<String>>,
     audio: RefCell<Option<crate::audio::RdpAudioPlayer>>,
     mic: RefCell<Option<crate::audio::RdpMicrophone>>,
@@ -190,11 +190,42 @@ impl EmbeddedRdpWidget {
         self.0.say(text, secs);
     }
     pub fn update_scripts_menu(&self, snippets: &[&Snippet]) {
-        *self.0.snippets.borrow_mut() =
-            snippets.iter().map(|s| (s.name.clone(), s.command.clone())).collect();
+        *self.0.snippets.borrow_mut() = snippets.iter().map(|s| (*s).clone()).collect();
     }
-    pub fn snippets(&self) -> Vec<(String, String)> {
+    pub fn scripts(&self) -> Vec<Snippet> {
         self.0.snippets.borrow().clone()
+    }
+    /// Runs a snippet on the remote side, after a question if it asks for one.
+    pub fn run_script(&self, s: &Snippet) {
+        if !self.accepts_input() {
+            return;
+        }
+        let (i, s2) = (self.0.clone(), s.clone());
+        if !s.confirm_before_run {
+            i.send_script(&s2);
+            return;
+        }
+        crate::alert::show_confirm(
+            &crate::gtk4::Widget,
+            &i18n("Execute Snippet?"),
+            &i18n_f(
+                "This runs “{}” in the active session:\n\n{}",
+                &[&s.name, &crate::window::snippets::truncate_command(&s.command)],
+            ),
+            &i18n("Run"),
+            true,
+            move |ok| {
+                if ok {
+                    i.send_script(&s2);
+                }
+            },
+        );
+    }
+    /// Asks the server for a desktop of the size it is drawn at.
+    pub fn fit_resolution(&self) {
+        if self.is_connected() && self.0.embedded.get() {
+            self.0.fit_desktop();
+        }
     }
     pub fn server_os(&self) -> RdpServerOs {
         self.0.config.borrow().as_ref().map(|c| c.server_os).unwrap_or_default()
@@ -339,7 +370,7 @@ impl EmbeddedRdpWidget {
     pub fn wheel(&self, dx: f64, dy: f64) {
         if self.accepts_input() {
             let v = |d: f64| (d * 120.0).clamp(-1200.0, 1200.0) as i16;
-            self.0.send(RdpClientCommand::WheelEvent { horizontal: v(dx), vertical: v(dy) });
+            self.0.send(RdpClientCommand::WheelEvent { horizontal: v(-dx), vertical: v(dy) });
         }
     }
     pub fn send_ctrl_alt_del(&self) {
@@ -516,6 +547,39 @@ impl Drop for Inner {
 }
 
 impl Inner {
+    fn send_script(self: &Rc<Self>, s: &Snippet) {
+        use rustconn_core::models::ScriptDelivery as D;
+        let paste = match s.delivery {
+            D::Clipboard => true,
+            D::Autotype => false,
+            D::Auto => self.config.borrow().as_ref().is_none_or(|c| c.script_paste_via_clipboard),
+        } && self.shares_clipboard();
+        if self.tx.borrow().is_none() {
+            self.say(i18n("Channel not ready"), 3);
+            return;
+        }
+        let i = self.clone();
+        let enter = move || {
+            i.send(RdpClientCommand::SendKeySequence { keys: rustconn_core::build_enter_sequence() });
+            i.say(i18n("Script sent"), 3);
+        };
+        if !paste {
+            self.send(RdpClientCommand::AutotypeText {
+                text: s.command.clone(),
+                inter_char_delay_ms: 5,
+                initial_delay_ms: 0,
+            });
+            glib::timeout_add_local_once(Duration::from_millis(500), enter);
+            return;
+        }
+        self.send(RdpClientCommand::ClipboardText(s.command.clone()));
+        let i = self.clone();
+        glib::timeout_add_local_once(Duration::from_millis(150), move || {
+            let keys = vec![(0x1D, true, false), (0x2F, true, false), (0x2F, false, false), (0x1D, false, false)];
+            i.send(RdpClientCommand::SendKeySequence { keys });
+            glib::timeout_add_local_once(Duration::from_millis(200), enter);
+        });
+    }
     fn send(&self, c: RdpClientCommand) {
         if let Some(tx) = &*self.tx.borrow() {
             let _ = tx.send(c);

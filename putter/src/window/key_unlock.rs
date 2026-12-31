@@ -399,7 +399,7 @@ mod tests {
         ssh_string(&mut body, b"private-section-not-read");
         let armoured = format!(
             "-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n",
-            crate::glib::base64_encode(&body)
+            { use base64::Engine; base64::engine::general_purpose::STANDARD.encode(&body) }
         );
         let path = dir.join(name);
         std::fs::write(&path, armoured).unwrap();

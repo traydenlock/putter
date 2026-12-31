@@ -11,6 +11,7 @@ pub struct ConnectionFailure {
 }
 
 pub enum TabKind {
+    Welcome,
     Panes(RefCell<Node>),
     Failure(ConnectionFailure),
     Playback(Rc<playback::Playback>),
@@ -164,6 +165,36 @@ impl TerminalNotebook {
         };
         self.select(next);
     }
+    /// Puts a tab at a position, after a drag.
+    pub fn place_tab(&self, key: u64, at: usize) {
+        let mut tabs = self.tabs.borrow_mut();
+        if let Some(from) = tabs.iter().position(|t| t.key == key) {
+            let t = tabs.remove(from);
+            let at = at.min(tabs.len());
+            tabs.insert(at, t);
+        }
+        drop(tabs);
+        crate::ui::refresh();
+    }
+    /// Drops a session on a pane: the two sessions change places, or an empty
+    /// pane takes it.
+    pub fn drop_on_pane(&self, id: Uuid, tab: &Rc<Tab>, pane: PaneId) {
+        let TabKind::Panes(n) = &tab.kind else { return };
+        let other = n.borrow().leaves().into_iter().find(|l| l.0 == pane).and_then(|l| l.1);
+        let Some(from) = self.tab_of(id) else { return };
+        match other {
+            None => self.move_session_to_pane(id, tab, pane),
+            Some(o) if o == id => {}
+            Some(o) => {
+                let TabKind::Panes(m) = &from.kind else { return };
+                let Some(old) = m.borrow().pane_of(id) else { return };
+                m.borrow_mut().set_session(old, Some(o));
+                n.borrow_mut().set_session(pane, Some(id));
+                self.focus_pane(tab, pane);
+                self.select(tab.key);
+            }
+        }
+    }
     pub fn move_tab(&self, key: u64, step: isize) {
         let mut tabs = self.tabs.borrow_mut();
         if let Some(at) = tabs.iter().position(|t| t.key == key) {
@@ -178,6 +209,26 @@ impl TerminalNotebook {
 
     // ---- creating -----------------------------------------------------------
 
+    /// Shows the welcome page while no other tab is open.
+    pub fn ensure_welcome(&self) {
+        if self.show_welcome.get() && self.tabs.borrow().is_empty() {
+            self.add_tab(TabKind::Welcome, TabPage::new(&i18n("Welcome"), "go-home-symbolic"));
+        }
+    }
+    /// Shows the welcome page, adding it when it is not there.
+    pub fn open_welcome(&self) {
+        let there = self.tabs.borrow().iter().find(|t| matches!(t.kind, TabKind::Welcome)).map(|t| t.key);
+        match there {
+            Some(k) => self.selected.set(Some(k)),
+            None => {
+                self.add_tab(TabKind::Welcome, TabPage::new(&i18n("Welcome"), "go-home-symbolic"));
+            }
+        }
+        crate::ui::refresh();
+    }
+    fn remove_welcome(&self) {
+        self.tabs.borrow_mut().retain(|t| !matches!(t.kind, TabKind::Welcome));
+    }
     fn add_session(
         &self,
         id: Uuid,
@@ -210,6 +261,7 @@ impl TerminalNotebook {
                 title_host: None,
             },
         );
+        self.remove_welcome();
         self.close_failure_tab(connection_id);
         // A split that waits for a session takes it into its empty pane.
         let waiting = self.selected_tab().filter(|t| t.is_split() && t.active_session().is_none());
@@ -386,6 +438,33 @@ impl TerminalNotebook {
         }
         self.select(tab.key);
     }
+    /// Takes a session out of the tabs, for a window of its own.
+    pub fn detach(&self, id: Uuid) {
+        if let Some(tab) = self.tab_of(id)
+            && let TabKind::Panes(n) = &tab.kind
+        {
+            let pane = n.borrow().pane_of(id);
+            if let Some(p) = pane {
+                n.borrow_mut().set_session(p, None);
+                if n.borrow_mut().remove(p) {
+                    let first = n.borrow().leaves()[0].0;
+                    tab.focused.set(first);
+                } else {
+                    self.drop_tab(tab.key);
+                }
+            }
+        }
+        self.detached.borrow_mut().insert(id);
+        crate::ui::refresh();
+    }
+    /// Brings a session from its own window back into a tab.
+    pub fn attach(&self, id: Uuid) {
+        if self.detached.borrow_mut().remove(&id) && self.get_session_info(id).is_some() {
+            self.remove_welcome();
+            let leaf = Node::Leaf { id: self.key(), session: Some(id) };
+            self.add_tab(TabKind::Panes(RefCell::new(leaf)), TabPage::default());
+        }
+    }
     /// Moves a session into a pane. A tab that this leaves empty goes away.
     pub fn move_session_to_pane(&self, id: Uuid, tab: &Rc<Tab>, pane: PaneId) {
         let TabKind::Panes(target) = &tab.kind else { return };
@@ -451,7 +530,10 @@ impl TerminalNotebook {
         if self.selected.get() == Some(key) {
             match next {
                 Some(k) => self.select(k),
-                None => self.selected.set(None),
+                None => {
+                    self.selected.set(None);
+                    self.ensure_welcome();
+                }
             }
         }
         crate::ui::refresh();
@@ -522,6 +604,7 @@ impl TerminalNotebook {
         self.connecting.borrow_mut().remove(&id);
         self.clear_session_established(id);
         self.banners.borrow_mut().remove(&id);
+        self.detached.borrow_mut().remove(&id);
         self.short_lived_reconnects.borrow_mut().remove(&id);
         self.auto_reconnect_eligible.borrow_mut().remove(&id);
         self.session_themes.borrow_mut().remove(&id);

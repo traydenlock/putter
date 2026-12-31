@@ -1,78 +1,6 @@
-//! Sorting and drag-drop operations for main window
-//!
-//! This module contains functions for sorting connections and handling
-//! drag-drop reordering operations.
-
-use std::rc::Rc;
-
-use rustconn_core::models::{Connection, ConnectionGroup};
-use uuid::Uuid;
-
-use super::tree_order::{self, GroupNode};
-use super::types::get_protocol_string;
-use crate::i18n::{i18n, i18n_f};
-use crate::sidebar::{ConnectionItem, ConnectionSidebar, PINNED_GROUP_ID};
-use crate::state::SharedAppState;
-
-/// Type alias for shared sidebar reference
-pub type SharedSidebar = Rc<ConnectionSidebar>;
-
-/// Builds a sidebar row for `conn`, carrying over the live state the sidebar holds.
-///
-/// A rebuild throws every `ConnectionItem` away and makes new ones, so state that
-/// only ever arrived through a property setter is lost with the old objects. The
-/// status was already read back from the sidebar's own map; the recording dot,
-/// the external-viewer emblem and the split marker were not restored at all, so
-/// any reload — a rename, a duplicate, a pin toggle, a re-sort, a drag-drop —
-/// silently cleared all three for every connection.
-///
-/// `in_favorites` marks the copy shown inside the Favorites group. It only hides
-/// the star emblem there, where every row is a favorite by definition; the row
-/// still carries `conn.is_pinned`, so its context menu offers **Remove from
-/// Favorites** like the copy at the connection's real place. Passing `false`
-/// for `is_pinned` instead used to make that menu say **Add to Favorites**.
-pub(super) fn build_connection_item(
-    sidebar: &SharedSidebar,
-    conn: &rustconn_core::models::Connection,
-    groups: &[&ConnectionGroup],
-    in_favorites: bool,
-) -> ConnectionItem {
-    let id = conn.id.to_string();
-    let protocol = get_protocol_string(&conn.protocol_config);
-    let status = sidebar
-        .get_connection_status(&id)
-        .unwrap_or_else(|| "disconnected".to_string());
-    let item = ConnectionItem::new_connection_full_with_icon(
-        &id,
-        &conn.name,
-        &protocol,
-        &conn.host,
-        &status,
-        conn.is_pinned,
-        conn.icon.as_deref().unwrap_or(""),
-    );
-    item.set_in_favorites(in_favorites);
-    item.set_environment(
-        rustconn_core::models::effective_environment_with(&conn.environment, conn.group_id, |id| {
-            groups.iter().copied().find(|g| g.id == id)
-        })
-        .as_stored(),
-    );
-    item.set_description(conn.description.as_deref().unwrap_or(""));
-    item.set_browser_tunnel(rustconn_core::ssh_tunnel::supports_browser_tunnel(conn));
-    item.set_wol_configured(conn.has_wol_config());
-    if let Some(indicators) = sidebar.row_indicators(&id) {
-        item.set_is_recording(indicators.recording);
-        item.set_external_session(indicators.external_session);
-        item.set_split_color(indicators.split_color);
-    }
-    item
-}
-
-/// Toggles group operations mode for multi-select
-pub fn toggle_group_operations_mode(sidebar: &SharedSidebar, enabled: bool) {
-    sidebar.set_group_operations_mode(enabled);
-}
+//! Sorting and moving rows of the sidebar.
+use super::*;
+use crate::i18n::i18n_f;
 
 /// Sorts connections alphabetically and updates `sort_order`
 ///
@@ -105,14 +33,7 @@ pub fn sort_connections(state: &SharedAppState, sidebar: &SharedSidebar) {
         }
     }
 
-    // Save expanded groups before rebuild so open groups stay open
-    let expanded = sidebar.get_expanded_groups();
-
-    // Rebuild the sidebar to reflect the new sort order
-    rebuild_sidebar_sorted(state, sidebar);
-
-    // Restore expanded groups
-    sidebar.apply_expanded_groups(&expanded);
+    super::MainWindow::reload_sidebar_preserving_state(state, sidebar);
 }
 
 /// Sorts connections by recent usage (most recently used first)
@@ -124,175 +45,7 @@ pub fn sort_recent(state: &SharedAppState, sidebar: &SharedSidebar) {
         tracing::error!(%e, "Failed to sort by recent");
     }
 
-    // Save expanded groups before rebuild so open groups stay open
-    let expanded = sidebar.get_expanded_groups();
-
-    // Rebuild the sidebar to reflect the new sort order
-    rebuild_sidebar_sorted(state, sidebar);
-
-    // Restore expanded groups
-    sidebar.apply_expanded_groups(&expanded);
-}
-
-/// Rebuilds the sidebar with sorted items
-pub fn rebuild_sidebar_sorted(state: &SharedAppState, sidebar: &SharedSidebar) {
-    // A GTK signal can reach here while a caller further up still holds the
-    // state mutably: saving Settings changed `gtk-im-module`, GTK emitted
-    // signals at once, a handler rebuilt the sidebar, and the borrow below
-    // aborted the app (issue #486). Rebuild once that caller has returned; the
-    // store keeps its rows until then. Checked before `remove_all`, which would
-    // otherwise leave the sidebar empty.
-    if state.try_borrow().is_err() {
-        tracing::warn!("State busy, sidebar rebuild deferred to idle");
-        let state = state.clone();
-        let sidebar = sidebar.clone();
-        crate::glib::idle_add_local_once(move || rebuild_sidebar_sorted(&state, &sidebar));
-        return;
-    }
-
-    // Every rebuild path funnels through here, so clear the search cache once at
-    // this choke point; otherwise direct callers (`sort_connections`,
-    // `sort_recent`, `handle_drag_drop`) would leave a stale filter result.
-    sidebar.invalidate_search_cache();
-    // The same choke point carries a folder renamed or moved, and a connection
-    // moved or edited, to the open tabs' titles (issue #597). Only queued here:
-    // the retitle runs on the next idle, once the caller's borrows are gone.
-    crate::ui::refresh();
-
-    let store = sidebar.store();
-
-    // Rebuild store with sorted items (groups first, then ungrouped). The store
-    // is emptied before the state is borrowed: its listeners run right away.
-    let trash_expanded = sidebar.trash_expanded();
-    store.remove_all();
-
-    let state_ref = state.borrow();
-    let groups = state_ref.list_groups();
-    let connections = state_ref.list_connections();
-    let order = tree_order::order_by_index(&groups, &connections);
-
-    // If no connections exist, the list will be empty
-    // The empty state is shown via CSS/placeholder in the list view
-    if connections.is_empty() && order.roots.is_empty() {
-        // Store is empty - list view will show nothing
-        // Empty state is handled by the main window layout. The Trash row still
-        // shows: deleting the last connection is when Undo is most needed.
-        sidebar.set_trash_row(&state_ref.trash_entries(), trash_expanded);
-        return;
-    }
-
-    // Add pinned connections as a virtual "Favorites" group at the top.
-    // The same connection is also added below at its real place, so a pinned row
-    // exists twice in the store — see `ConnectionSidebar::update_items_with_id`.
-    //
-    // The star emoji sets this synthetic group apart from ordinary folders, which
-    // carry the plain folder icon. Its children are built with `in_favorites`
-    // so the star emblem does not repeat on every row inside a group that is, by
-    // definition, entirely favorites — the emblem's job is to mark a favorite at
-    // its real place elsewhere in the tree.
-    if !order.favorites.is_empty() {
-        let favorites_item =
-            ConnectionItem::new_group_with_icon(PINNED_GROUP_ID, &i18n("Favorites"), "⭐");
-        for conn in &order.favorites {
-            favorites_item.add_child(&build_connection_item(sidebar, conn, &groups, true));
-        }
-        store.append(&favorites_item);
-    }
-
-    // Add sorted groups with their sorted children
-    for node in &order.roots {
-        let group = &node.group;
-        let icon = group.icon.as_deref().unwrap_or("");
-        let sync_mode_str = match group.sync_mode {
-            rustconn_core::sync::SyncMode::None => "none",
-            rustconn_core::sync::SyncMode::Master => "master",
-            rustconn_core::sync::SyncMode::Import => "import",
-        };
-        // Look up sync error from SyncManager state
-        let sync_error = state_ref
-            .sync_manager()
-            .state()
-            .get(&group.id)
-            .and_then(|s| s.last_error.as_deref())
-            .unwrap_or("");
-        let group_item = ConnectionItem::new_group_full_with_dynamic(
-            &group.id.to_string(),
-            &group.name,
-            icon,
-            sync_mode_str,
-            sync_error,
-            true, // root groups
-            group.dynamic_folder.is_some(),
-        );
-        group_item.set_environment(
-            rustconn_core::models::effective_environment_with(
-                &group.environment,
-                group.parent_id,
-                |id| groups.iter().copied().find(|g| g.id == id),
-            )
-            .as_stored(),
-        );
-        add_sorted_group_children(sidebar, &group_item, node, &groups);
-        store.append(&group_item);
-    }
-
-    // Add sorted ungrouped connections
-    for conn in &order.ungrouped {
-        store.append(&build_connection_item(sidebar, conn, &groups, false));
-    }
-
-    // The virtual Trash row closes the tree, and only exists while the trash
-    // holds something.
-    sidebar.set_trash_row(&state_ref.trash_entries(), trash_expanded);
-
-    // Refresh Smart Folders section with current filter evaluation
-    let smart_folders = state_ref.settings().smart_folders.clone();
-    // Without smart folders nothing is evaluated, so skip cloning every
-    // connection; the call below still runs so stale rows are cleared.
-    let all_connections: Vec<_> = if smart_folders.is_empty() {
-        Vec::new()
-    } else {
-        state_ref.list_connections_owned()
-    };
-    drop(state_ref);
-    sidebar.refresh_smart_folders(&smart_folders, &all_connections);
-}
-
-/// Recursively adds the ordered children of a group: child groups first, then
-/// connections.
-fn add_sorted_group_children(
-    sidebar: &SharedSidebar,
-    parent_item: &ConnectionItem,
-    node: &GroupNode<&ConnectionGroup, &Connection>,
-    groups: &[&ConnectionGroup],
-) {
-    for child in &node.groups {
-        let child_group = &child.group;
-        let icon = child_group.icon.as_deref().unwrap_or("");
-        let child_item = ConnectionItem::new_group_full_with_dynamic(
-            &child_group.id.to_string(),
-            &child_group.name,
-            icon,
-            "none",
-            "",
-            false,
-            child_group.dynamic_folder.is_some(),
-        );
-        child_item.set_environment(
-            rustconn_core::models::effective_environment_with(
-                &child_group.environment,
-                child_group.parent_id,
-                |id| groups.iter().copied().find(|g| g.id == id),
-            )
-            .as_stored(),
-        );
-        add_sorted_group_children(sidebar, &child_item, child, groups);
-        parent_item.add_child(&child_item);
-    }
-
-    for conn in &node.conns {
-        parent_item.add_child(&build_connection_item(sidebar, conn, groups, false));
-    }
+    super::MainWindow::reload_sidebar_preserving_state(state, sidebar);
 }
 
 /// Handles drag-drop operations for reordering connections
@@ -320,7 +73,7 @@ pub fn handle_drag_drop(state: &SharedAppState, sidebar: &SharedSidebar, data: &
         // Favorites is a virtual group with no UUID and nothing to move into:
         // pinning is what puts a connection there. Said out loud because the
         // drop otherwise looked accepted and did nothing.
-        if target_id == PINNED_GROUP_ID {
+        if target_id == crate::sidebar::PINNED_GROUP_ID {
             tracing::debug!(
                 "Drag-drop into Favorites ignored: it is a virtual group — pin the \
                  connection instead"
@@ -416,21 +169,15 @@ pub fn handle_drag_drop(state: &SharedAppState, sidebar: &SharedSidebar, data: &
     // into a collapsed group has no row, and then nothing is selected. Expanded
     // groups and the scroll position are restored as before; the drop happened
     // in view, so the moved row stays in view.
-    let mut tree_state = sidebar.save_state();
-    tree_state.selected_id = Some(item_uuid);
-
-    // Rebuild sidebar to reflect changes
-    rebuild_sidebar_sorted(state, sidebar);
-
-    // Restore tree state after rebuild
-    sidebar.restore_state(&tree_state);
+    sidebar.select_item_by_id(item_uuid);
+    super::MainWindow::reload_sidebar_preserving_state(state, sidebar);
 
     // An item dropped into a collapsed group has no visible row, so the drop
     // looks like it did nothing. Say where it went.
     if target_is_group && position == "into" {
         let hidden_in = {
             let state_ref = state.borrow();
-            hidden_target_name(target_uuid, &tree_state.expanded_groups, |id| {
+            hidden_target_name(target_uuid, &sidebar.expanded.borrow(), |id| {
                 state_ref
                     .get_group(id)
                     .map(|g| (g.name.clone(), g.parent_id))
@@ -541,7 +288,7 @@ fn move_dropped_group(
         // A folder cannot land inside itself, and nesting it under one of its own
         // descendants would cut the whole subtree out of the tree.
         if new_parent == Some(group_id)
-            || new_parent.is_some_and(|p| super::groups::is_descendant_of(&state_ref, p, group_id))
+            || new_parent.is_some_and(|p| super::operations::is_descendant_of_group(&state_ref, p, group_id))
         {
             drop(state_ref);
             crate::toast::show_error_toast_on_active_window(&i18n(
@@ -576,12 +323,3 @@ fn move_dropped_group(
 
     true
 }
-
-/// Refreshes only the virtual Trash row, keeping the rest of the tree (and the
-/// selection) as it is. For changes that touch the trash alone, such as
-/// emptying it.
-pub fn refresh_trash_row(state: &SharedAppState, sidebar: &SharedSidebar) {
-    let entries = state.borrow().trash_entries();
-    sidebar.set_trash_row(&entries, sidebar.trash_expanded());
-}
-

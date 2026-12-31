@@ -27,6 +27,7 @@ use crate::session::VncSessionWidget;
 use crate::split_view::{Node, PaneId};
 use crate::vte4::{SignalHandlerId, Terminal};
 
+mod closing;
 mod child_env;
 mod child_teardown;
 mod established;
@@ -91,6 +92,9 @@ pub struct TerminalNotebook {
     pub tabs: RefCell<Vec<Rc<Tab>>>,
     pub selected: Cell<Option<u64>>,
     next_key: Cell<u64>,
+    /// Sessions that are shown in windows of their own.
+    pub detached: RefCell<HashSet<Uuid>>,
+    pub show_welcome: Cell<bool>,
     sessions: Shared<HashMap<Uuid, TabPage>>,
     terminals: Shared<HashMap<Uuid, Terminal>>,
     session_widgets: Shared<HashMap<Uuid, SessionWidgetStorage>>,
@@ -144,11 +148,11 @@ impl TerminalNotebook {
     }
     pub const fn show_tab_view_content(&self) {}
     /// Sessions always live in the main window.
-    pub const fn is_detached(&self, _: Uuid) -> bool {
-        false
+    pub fn is_detached(&self, id: Uuid) -> bool {
+        self.detached.borrow().contains(&id)
     }
-    pub const fn detached_session_ids(&self) -> Vec<Uuid> {
-        Vec::new()
+    pub fn detached_session_ids(&self) -> Vec<Uuid> {
+        self.detached.borrow().iter().copied().collect()
     }
     pub fn get_terminal(&self, id: Uuid) -> Option<Terminal> {
         self.terminals.borrow().get(&id).cloned()
@@ -499,4 +503,11 @@ pub mod termprops {
         t.connect_command_finished(f);
         true
     }
+}
+
+/// Gives every terminal the changed settings.
+pub fn apply_settings_to_all(w: &crate::window::MainWindow, settings: &TerminalSettings) {
+    let state = w.state.clone();
+    w.terminal_notebook
+        .apply_settings(settings, |c| crate::window::protocols::state_theme_override(&state, c));
 }

@@ -309,7 +309,7 @@ mod scan {
     /// what it returns.
     // ponytail: each root check walks the parents with a linear find, so up to
     // O(groups^3); fine below a few hundred groups, which is all a test needs
-    fn order_by_scan(
+    pub fn order_by_scan(
         groups: &[&ConnectionGroup],
         conns: &[&Connection],
     ) -> TreeOrder<ConnectionGroup, Connection> {

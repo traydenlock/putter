@@ -7345,6 +7345,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "async-channel",
+ "base64 0.22.1",
  "chrono",
  "cpal",
  "dirs 7.0.0",

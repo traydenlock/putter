@@ -1,10 +1,11 @@
 //! The main window's logic: starting sessions, credentials, and what every
 //! menu entry does. Drawing lives in `crate::ui`.
-pub(crate) mod actions;
 pub(crate) mod command_env;
 pub(crate) mod copy_field_actions;
 mod credentials;
 pub(crate) mod group_broadcast;
+#[cfg(test)]
+mod flatpak_stub;
 mod key_unlock;
 mod local_shell;
 mod mc_launch;
@@ -21,6 +22,11 @@ pub(crate) mod startup;
 pub mod tree_order;
 pub mod types;
 mod web_sftp;
+pub mod dynamic_refresh;
+pub mod macro_dispatch;
+pub mod operations;
+pub mod snippets;
+pub mod sorting;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -62,7 +68,7 @@ pub fn main_window() -> Option<Rc<MainWindow>> {
 /// Returns `None` if the stack has not been initialised yet (before
 /// `MainWindow::new` runs). The returned [`rustconn_core::BusyGuard`] keeps the
 /// header-bar spinner visible until dropped.
-fn acquire_busy_guard() -> Option<rustconn_core::BusyGuard> {
+pub fn acquire_busy_guard() -> Option<rustconn_core::BusyGuard> {
     BUSY_STACK.with(|cell| cell.borrow().as_ref().map(rustconn_core::BusyStack::busy))
 }
 
@@ -232,6 +238,8 @@ pub struct MainWindow {
     pub group_broadcast: group_broadcast::GroupBroadcast,
     /// Panes of these tabs mirror what is typed into one of them.
     pub split_broadcast: RefCell<HashSet<u64>>,
+    /// Sessions that a split broadcast leaves out.
+    pub split_broadcast_excluded: RefCell<HashSet<Uuid>>,
     pub busy: Rc<Cell<bool>>,
     pub config_banner: Banner,
     pub sync_banner: Rc<Banner>,
@@ -255,6 +263,7 @@ impl MainWindow {
             notebook.keep_history_on_reconnect.set(t.keep_history_on_reconnect);
             notebook.max_scrollback_on_reconnect.set(t.max_scrollback_on_reconnect);
             crate::terminal::apply_global_flags(t);
+            notebook.show_welcome.set(s.settings().ui.show_welcome_on_startup);
             *sidebar.expanded.borrow_mut() = s.expanded_groups().clone();
         });
 
@@ -331,6 +340,7 @@ impl MainWindow {
             tunnel_manager: Rc::new(RefCell::new(rustconn_core::tunnel_manager::TunnelManager::new())),
             group_broadcast: group_broadcast::GroupBroadcast::new(),
             split_broadcast: RefCell::default(),
+            split_broadcast_excluded: RefCell::default(),
             busy,
             config_banner: Banner::default(),
             sync_banner: Rc::default(),
@@ -350,6 +360,7 @@ impl MainWindow {
         MAIN.with(|m| *m.borrow_mut() = Some(w.clone()));
         w.wire_sessions();
         w.wire_reconnect();
+        w.terminal_notebook.ensure_welcome();
         w.show_config_file_notice();
         crate::vault_ops::schedule_spa_key_move(&w.state);
         network_monitor::setup_network_monitor(&w.state, &w.terminal_notebook, &w.toast_overlay);
@@ -443,11 +454,12 @@ impl MainWindow {
             }
             let (Some(w), Some(nb)) = (weak.upgrade(), nb.upgrade()) else { return };
             let Some(tab) = nb.tab_of(session) else { return };
-            if !w.split_broadcast.borrow().contains(&tab.key) {
+            let left_out = w.split_broadcast_excluded.borrow().clone();
+            if !w.split_broadcast.borrow().contains(&tab.key) || left_out.contains(&session) {
                 return;
             }
             w.group_broadcast.with_busy_guard(|| {
-                for other in tab.sessions().into_iter().filter(|s| *s != session) {
+                for other in tab.sessions().into_iter().filter(|s| *s != session && !left_out.contains(s)) {
                     nb.send_text_to_session(other, text);
                 }
             });

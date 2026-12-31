@@ -615,7 +615,7 @@ impl MainWindow {
     /// asking for a Chromium-based browser. The system browser is not an option:
     /// it cannot take a proxy. A tunnel failure is reported and nothing is
     /// opened. It never browses un-tunnelled.
-    fn open_browser_via_tunnel(
+    pub(crate) fn open_browser_via_tunnel(
         state: &SharedAppState,
         notebook: &SharedNotebook,
         sidebar: &SharedSidebar,
@@ -1442,7 +1442,7 @@ impl MainWindow {
 
     /// The `open-sftp` action for the connection `conn_id`, once any key
     /// unlock is done: opens mc in a local shell tab or the file manager.
-    fn open_sftp_for_connection(
+    pub(crate) fn open_sftp_for_connection(
         state_clone: &SharedAppState,
         notebook_clone: &SharedNotebook,
         split_view_clone: &SharedSplitView,

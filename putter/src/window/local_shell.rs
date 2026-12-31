@@ -11,7 +11,7 @@ impl MainWindow {
     /// Returns the id of the new session, so the caller that has to reapply
     /// snapshot state to the tab — the session restore path — can do so without
     /// a parallel parameter every other caller would have to answer for.
-    pub(super) fn open_local_shell_with_split(
+    pub(crate) fn open_local_shell_with_split(
         notebook: &SharedNotebook,
         split_view: &SharedSplitView,
         state: Option<&SharedAppState>,

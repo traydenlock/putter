@@ -246,7 +246,7 @@ impl ConnectionSidebar {
         self.engine.invalidate_cache();
     }
     pub fn is_searching(&self) -> bool {
-        !self.query.borrow().is_empty() || !self.filters.borrow().is_empty()
+        !self.query.borrow().trim().is_empty()
     }
 
     fn connection_row(
@@ -379,15 +379,7 @@ impl ConnectionSidebar {
 
     fn matches<'a>(&self, groups: &[&ConnectionGroup], conns: &[&'a Connection]) -> Vec<&'a Connection> {
         let query = self.query.borrow().trim().to_string();
-        let filters = self.filters.borrow();
-        let wanted: Vec<&str> = filters.iter().copied().collect();
-        let pass = |c: &&Connection| {
-            wanted.is_empty() || protocol_matches_filter(&get_protocol_string(&c.protocol_config), &wanted)
-        };
-        let conns: Vec<&Connection> = conns.iter().copied().filter(pass).collect();
-        if query.is_empty() {
-            return conns;
-        }
+        let conns: Vec<&Connection> = conns.to_vec();
         let names: Option<Vec<&str>> = ["protocol:", "proto:", "p:"]
             .iter()
             .find_map(|p| query.strip_prefix(p))
@@ -404,5 +396,43 @@ impl ConnectionSidebar {
         let found = self.engine.search_debounced(&parsed, &conns, groups).unwrap_or_default();
         let by_id: HashMap<Uuid, &Connection> = conns.iter().map(|c| (c.id, *c)).collect();
         found.iter().filter_map(|r| by_id.get(&r.connection_id).copied()).collect()
+    }
+}
+
+/// The selected row, as the actions on it see it.
+pub struct SelectedItem {
+    id: String,
+    name: String,
+    group: bool,
+}
+impl SelectedItem {
+    pub fn id(&self) -> String {
+        self.id.clone()
+    }
+    pub fn name(&self) -> String {
+        self.name.clone()
+    }
+    pub fn is_group(&self) -> bool {
+        self.group
+    }
+}
+impl ConnectionSidebar {
+    /// The selected connection or group. Rows such as Favorites do not count.
+    pub fn get_selected_item(&self) -> Option<SelectedItem> {
+        let id = self.selected.borrow().last().cloned()?;
+        let uuid = Uuid::parse_str(&id).ok()?;
+        let w = crate::window::main_window()?;
+        let s = w.state.try_borrow().ok()?;
+        if let Some(c) = s.get_connection(uuid) {
+            return Some(SelectedItem { id, name: c.name.clone(), group: false });
+        }
+        let name = s.get_group(uuid)?.name.clone();
+        Some(SelectedItem { id, name, group: true })
+    }
+    pub fn get_selected_ids(&self) -> Vec<Uuid> {
+        self.selected_uuids()
+    }
+    pub fn select_item_by_id(&self, id: Uuid) {
+        self.select(&id.to_string());
     }
 }
