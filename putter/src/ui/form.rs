@@ -589,6 +589,21 @@ impl<'a, 'b> Form<'a, 'b> {
                 .child(div().text_color(p.dim).text_center().max_w(px(420.)).child(i18n(text))),
         );
     }
+    /// What a dialog has to say, large and centered. Shown as given.
+    pub fn summary(&mut self, name: &str, title: &str, text: &str) {
+        let p = pal();
+        self.add(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .py(px(8.))
+                .child(icon(name, 32., p.fg))
+                .child(div().text_size(px(20.)).font_weight(FontWeight::EXTRA_BOLD).child(title.to_string()))
+                .child(div().text_color(p.dim).text_center().child(text.to_string())),
+        );
+    }
     /// A button with an icon over a title and a line below, for grids.
     pub fn tile(&mut self, key: impl Hash, name: &str, title: &str, subtitle: &str) -> bool {
         let id = self.id(("tile", key));
@@ -1212,6 +1227,8 @@ impl<'a, 'b> Form<'a, 'b> {
             let state = self
                 .cx
                 .new(|cx| InputState::new(window, cx).default_value(v).placeholder(h).masked(masked));
+            let end = value.len();
+            state.update(self.cx, |s, cx| s.set_selected_range(end..end, cx));
             let inbox = self.mem.inbox.clone();
             let sub = self.cx.subscribe(&state, move |_, _, e: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = e {
@@ -1235,7 +1252,11 @@ impl<'a, 'b> Form<'a, 'b> {
         } else if *value != slot.last {
             slot.last.clone_from(value);
             let v = value.clone();
-            state.update(self.cx, |s, cx| s.set_value(v, self.window, cx));
+            state.update(self.cx, |s, cx| {
+                let end = v.len();
+                s.set_value(v, self.window, cx);
+                s.set_selected_range(end..end, cx);
+            });
         }
         if self.first_input.is_none() && self.enabled {
             self.first_input = Some(state.read(self.cx).focus_handle(self.cx));
@@ -1396,6 +1417,10 @@ impl<'a, 'b> Form<'a, 'b> {
         enter
     }
     /// Several lines of text.
+    /// Lines of code that fill the rest of a window.
+    pub fn code_area(&mut self, key: &str, value: &mut String) -> bool {
+        self.scope(("code", key), |f| f.area("", value, 0))
+    }
     pub fn area(&mut self, title: &str, value: &mut String, rows: u32) -> bool {
         let id = self.id(("area", title));
         let t = i18n(title);
@@ -1426,11 +1451,13 @@ impl<'a, 'b> Form<'a, 'b> {
             state.update(self.cx, |s, cx| s.set_value(v, self.window, cx));
         }
         let p = pal();
+        let fill = rows == 0;
         self.add(
             div()
                 .flex()
                 .flex_col()
                 .w_full()
+                .when(fill, |d| d.flex_1().min_h_0())
                 .px(px(INNER))
                 .py(px(8.))
                 .gap(px(4.))
@@ -1441,7 +1468,12 @@ impl<'a, 'b> Form<'a, 'b> {
                         .text_size(px(13.))
                         .rounded(px(8.))
                         .bg(p.view)
-                        .child(Textarea::new(&state).appearance(false).h(px(rows as f32 * 20. + 12.))),
+                        .when(fill, |d| d.flex_1().min_h_0())
+                        .child(if fill {
+                            Textarea::new(&state).appearance(false).h_full()
+                        } else {
+                            Textarea::new(&state).appearance(false).h(px(rows as f32 * 20. + 12.))
+                        }),
                 ),
         );
         hit

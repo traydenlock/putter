@@ -31,7 +31,7 @@ mod closing;
 mod child_env;
 mod child_teardown;
 mod established;
-mod labels;
+pub(crate) mod labels;
 pub mod mouse_capture;
 mod output;
 mod output_start;
@@ -125,6 +125,7 @@ pub struct TerminalNotebook {
     session_themes: RefCell<HashMap<Uuid, String>>,
     session_rules: RefCell<HashMap<Uuid, Vec<HighlightRule>>>,
     cluster_pending: RefCell<HashMap<Uuid, PendingCluster>>,
+    pending_layout: RefCell<Option<tabs::PendingLayout>>,
     pub cluster_sessions: RefCell<HashMap<Uuid, ClusterTabs>>,
     pub keep_history_on_reconnect: Cell<bool>,
     pub max_scrollback_on_reconnect: Cell<Option<u32>>,
@@ -241,6 +242,13 @@ impl TerminalNotebook {
     }
     pub fn forget_cluster_pending(&self, connection: Uuid) {
         self.cluster_pending.borrow_mut().remove(&connection);
+    }
+    /// Closes every session that this cluster opened.
+    pub fn close_cluster(&self, cluster: Uuid) {
+        let tabs = self.cluster_sessions.borrow_mut().remove(&cluster);
+        for id in tabs.into_iter().flat_map(|t| t.sessions) {
+            self.close_tab(id);
+        }
     }
     fn resolve_cluster_pending(&self, connection: Uuid, session: Uuid) {
         let Some(p) = self.cluster_pending.borrow_mut().remove(&connection) else { return };

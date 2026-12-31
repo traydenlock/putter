@@ -460,7 +460,24 @@ fn appimage_locale_dir(appdir: Option<&str>, exe_dir: Option<&std::path::Path>) 
 /// Translates a string using gettext.
 #[inline]
 pub fn i18n(msgid: &str) -> String {
-    gettext(msgid)
+    ours(gettext(msgid))
+}
+/// Puts this application's name into a text of the original's catalog, whose
+/// msgids stay as they are. Addresses keep the original name.
+pub fn ours(text: String) -> String {
+    const OLD: &str = "RustConn";
+    if !text.contains(OLD) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find(OLD) {
+        out.push_str(&rest[..i]);
+        out.push_str(if out.ends_with('/') { OLD } else { "Putter" });
+        rest = &rest[i + OLD.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Translates a string with format arguments.
@@ -475,7 +492,7 @@ pub fn i18n(msgid: &str) -> String {
 /// let msg = i18n_f("Deleted '{}'", &[&connection_name]);
 /// ```
 pub fn i18n_f(msgid: &str, args: &[&str]) -> String {
-    rustconn_core::placeholders::fill(&gettext(msgid), args)
+    rustconn_core::placeholders::fill(&ours(gettext(msgid)), args)
 }
 
 /// Returns `text` followed by ` (key combination)`, or `text` alone without one.
@@ -515,7 +532,7 @@ pub fn accel_label(action: &str) -> Option<String> {
 /// ```
 #[inline]
 pub fn ni18n(singular: &str, plural: &str, n: u32) -> String {
-    ngettext(singular, plural, n)
+    ours(ngettext(singular, plural, n))
 }
 
 /// Translates a string with singular/plural forms and format arguments, filled
@@ -839,5 +856,13 @@ mod tests {
             std::fs::canonicalize(found).unwrap(),
             std::fs::canonicalize(tmp.path().join("usr/share/locale")).unwrap()
         );
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    #[test]
+    fn the_name_changes_but_addresses_do_not() {
+        assert_eq!(super::ours("Lock RustConn; see github.com/x/RustConn".into()), "Lock Putter; see github.com/x/RustConn");
     }
 }

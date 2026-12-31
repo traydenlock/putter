@@ -40,7 +40,7 @@ pub(super) fn report_connection_failure(
 /// Reports a start that came back failed without a reason, unless something
 /// inside it already showed one: `before` is the connection's failure tab from
 /// before the start ([`crate::terminal::TerminalNotebook::failure_tab_of`]).
-pub(super) fn report_unexplained_failure(
+pub(crate) fn report_unexplained_failure(
     state: &SharedAppState,
     notebook: &SharedNotebook,
     connection_id: Uuid,

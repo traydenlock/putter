@@ -37,6 +37,12 @@ pub fn show_warning_toast_on_active_window(m: &str) {
 pub fn show_info_toast_on_active_window(m: &str) {
     show(m, ToastType::Info, None);
 }
+pub fn show_info(m: &str) {
+    show(m, ToastType::Info, None);
+}
+pub fn show_error(m: &str) {
+    show(m, ToastType::Error, None);
+}
 pub fn show_success(m: &str) {
     show(m, ToastType::Success, None);
 }

@@ -92,6 +92,8 @@ type VaultLookup = (bool, String, Result<Option<Credentials>, String>);
 
 pub struct Editor {
     heading: String,
+    /// Set when a template is made or changed instead of a connection.
+    template: Option<Box<ConnectionTemplate>>,
     /// The connection as it is saved, when one is edited.
     old: Option<Connection>,
     c: Connection,
@@ -142,6 +144,7 @@ impl Editor {
         };
         let mut e = Editor {
             heading: heading.to_string(),
+            template: None,
             p: Protocols::new(&c),
             managed: false,
             tab: 0,
@@ -729,6 +732,9 @@ impl Dialog for Editor {
             return;
         }
         f.cancel_button();
+        if self.template.is_some() {
+            return self.draw_template(f);
+        }
         if f.header_start_icon("search", "Search Settings (Ctrl+F)") {
             self.searching = !self.searching;
             self.query.clear();
@@ -760,6 +766,42 @@ impl Dialog for Editor {
     }
 }
 impl Editor {
+    fn draw_template(&mut self, f: &mut Form) {
+        let new = self.old.is_none();
+        if f.header_end(if new { "Create" } else { "Save" }, true) {
+            self.save();
+            if self.t.saved {
+                f.close = true;
+            }
+        }
+        f.tabs(&mut self.tab, &[("settings-2", "Basic"), ("network", "Protocol")]);
+        if self.tab == 1 {
+            return f.scope(("tab", 1), |f| self.page(f, 1));
+        }
+        f.group("Template Info", "", |f| {
+            f.entry("Name", &mut self.c.name);
+            f.entry("Description", &mut self.description);
+            f.icon_field("Icon", "", &mut self.icon, &i18n("Emoji or icon name"));
+            // Web bookmarks have no templates.
+            let kinds: Vec<_> = ORDER.iter().filter(|o| o.0 != ProtocolType::Web).collect();
+            let mut at = kinds.iter().position(|o| o.0 == self.c.protocol).unwrap_or(0);
+            let names: Vec<String> = kinds.iter().map(|o| i18n(o.1)).collect();
+            if f.combo("Protocol", "Connection protocol type", &mut at, &names) {
+                self.set_protocol(kinds[at].0);
+            }
+        });
+        f.group(
+            "Default Values",
+            "Pre-filled when creating connections from this template",
+            |f| {
+                f.entry("Host", &mut self.c.host);
+                f.number("Port", "Default connection port", &mut self.c.port, (0, 65535), 1);
+                f.entry("Username", &mut self.username);
+                f.entry("Domain", &mut self.domain);
+                f.entry("Tags", &mut self.tags);
+            },
+        );
+    }
     fn page(&mut self, f: &mut Form, i: usize) {
         match i {
             0 => self.basic(f),
@@ -796,6 +838,21 @@ pub fn open_with(heading: &str, c: Connection, password: Option<SecretString>) {
     if let Some(p) = password {
         e.password = p.expose_secret().to_string();
     }
+    crate::ui::open(e);
+}
+/// Makes a template, or changes one.
+pub fn open_template(t: Option<ConnectionTemplate>) {
+    let mut e = match &t {
+        None => Editor::new("New Template", blank(None), None),
+        Some(t) => {
+            let mut c = t.apply(Some(t.name.clone()));
+            c.description = t.description.clone();
+            c.icon = t.icon.clone();
+            c.password_source = PasswordSource::Prompt;
+            Editor::new("Edit Template", c.clone(), Some(c))
+        }
+    };
+    e.template = Some(Box::new(t.unwrap_or_else(|| ConnectionTemplate::new_ssh(String::new()))));
     crate::ui::open(e);
 }
 pub fn open_from_vault(group: Option<Uuid>) {

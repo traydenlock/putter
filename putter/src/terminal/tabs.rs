@@ -10,6 +10,17 @@ pub struct ConnectionFailure {
     pub reason: Option<String>,
 }
 
+/// Panes that wait for the sessions of a workspace.
+pub struct PendingLayout {
+    waiting: Vec<Uuid>,
+    early: Vec<Uuid>,
+    panes: Vec<PaneId>,
+    tab: Option<u64>,
+    count: usize,
+    ratio: f64,
+    size: (f32, f32),
+}
+
 pub enum TabKind {
     Welcome,
     Panes(RefCell<Node>),
@@ -294,6 +305,62 @@ impl TerminalNotebook {
             cb(id, connection_id);
         }
         self.resolve_cluster_pending(connection_id, id);
+        self.resolve_layout(connection_id, id);
+    }
+    /// Remembers which connections share a tab once their sessions exist. The
+    /// first one owns the tab.
+    pub fn expect_layout(&self, connections: Vec<Uuid>, panes: usize, ratio: f64, size: (f32, f32)) {
+        *self.pending_layout.borrow_mut() =
+            Some(PendingLayout { waiting: connections, early: vec![], panes: vec![], tab: None, count: panes, ratio, size });
+    }
+    fn resolve_layout(&self, connection: Uuid, session: Uuid) {
+        let mut slot = self.pending_layout.borrow_mut();
+        let Some(l) = slot.as_mut() else { return };
+        let Some(at) = l.waiting.iter().position(|c| *c == connection) else { return };
+        l.waiting.remove(at);
+        let owner = l.tab.is_none() && at == 0;
+        if owner {
+            let Some(tab) = self.tab_of(session) else { return };
+            let TabKind::Panes(n) = &tab.kind else { return };
+            let plan = rustconn_core::split::balanced_split_plan(
+                f64::from(l.size.0),
+                f64::from(l.size.1),
+                l.count.saturating_sub(1),
+            );
+            let mut panes = vec![n.borrow().leaves()[0].0];
+            for step in &plan {
+                let (split, leaf) = (self.key(), self.key());
+                if n.borrow_mut().split(panes[step.target], !step.horizontal, split, leaf) {
+                    panes.push(leaf);
+                }
+            }
+            if let Node::Split { ratio, .. } = &mut *n.borrow_mut() {
+                *ratio = l.ratio as f32;
+            }
+            l.panes = panes.split_off(1);
+            l.panes.reverse();
+            l.tab = Some(tab.key);
+        } else {
+            l.early.push(session);
+        }
+        let mut moves = vec![];
+        if l.tab.is_some() {
+            for s in std::mem::take(&mut l.early) {
+                if let Some(p) = l.panes.pop() {
+                    moves.push((s, p));
+                }
+            }
+        }
+        let (key, done) = (l.tab, l.waiting.is_empty());
+        if done {
+            *slot = None;
+        }
+        drop(slot);
+        if let Some(tab) = key.and_then(|k| self.tab(k)) {
+            for (s, p) in moves {
+                self.move_session_to_pane(s, &tab, p);
+            }
+        }
     }
     #[expect(clippy::too_many_arguments, reason = "same shape as the original's call sites")]
     pub fn create_terminal_tab_with_settings(

@@ -18,7 +18,7 @@ mod rdp_vnc;
 mod resume_monitor;
 mod session_lifecycle;
 pub mod session_restore;
-mod session_start;
+pub(crate) mod session_start;
 pub(crate) mod startup;
 pub mod tree_order;
 pub mod types;

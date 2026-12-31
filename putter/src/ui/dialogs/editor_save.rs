@@ -78,7 +78,37 @@ impl Editor {
         self.t.build(&mut c);
         c
     }
+    fn save_template(&mut self, old: ConnectionTemplate) {
+        if self.c.name.trim().is_empty() {
+            alert::show_validation_error(&Widget, &i18n("Template name is required"));
+            return;
+        }
+        let c = self.build();
+        let t = ConnectionTemplate {
+            name: c.name,
+            description: c.description,
+            icon: c.icon,
+            protocol: c.protocol,
+            host: c.host,
+            port: c.port,
+            username: c.username,
+            domain: c.domain,
+            tags: c.tags,
+            protocol_config: c.protocol_config,
+            updated_at: chrono::Utc::now(),
+            ..old
+        };
+        let new = self.old.is_none();
+        if let Some(Err(e)) = super::super::write(|s| if new { s.add_template(t) } else { s.update_template(t) }) {
+            fail("Error Saving Template", &e);
+            return;
+        }
+        self.t.saved = true;
+    }
     pub(super) fn save(&mut self) {
+        if let Some(t) = &self.template {
+            return self.save_template((**t).clone());
+        }
         if let Err(e) = self.check() {
             alert::show_validation_error(&Widget, &e);
             return;

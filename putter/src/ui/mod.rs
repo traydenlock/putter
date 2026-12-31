@@ -79,6 +79,24 @@ pub fn refresh() {
         post(|_, _, _| {});
     }
 }
+/// A dialog that waits for another thread asks to be drawn again; safe from
+/// that thread, unlike `refresh`.
+pub fn wake() {
+    if let Some(tx) = WAKE.get() {
+        let _ = tx.try_send(());
+    }
+}
+static WAKE: std::sync::OnceLock<async_channel::Sender<()>> = std::sync::OnceLock::new();
+fn listen_for_wakes() {
+    let (tx, rx) = async_channel::bounded(1);
+    if WAKE.set(tx).is_ok() {
+        crate::glib::spawn_future_local(async move {
+            while rx.recv().await.is_ok() {
+                refresh();
+            }
+        });
+    }
+}
 pub fn refresh_terminals() {
     refresh();
 }
@@ -183,6 +201,7 @@ pub fn run_action(name: &str) {
 }
 /// Opens a dialog above everything that is open.
 pub fn open(d: impl Dialog + 'static) {
+    listen_for_wakes();
     let d: Box<dyn Dialog> = Box::new(d);
     post(move |v, _, cx| {
         v.menu = None;

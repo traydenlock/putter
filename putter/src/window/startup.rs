@@ -378,6 +378,7 @@ impl MainWindow {
     /// every later launch and must not start the tunnels or the timer again.
     pub fn start_standalone_tunnels(&self) {
         // Auto-start standalone tunnels (runs regardless of startup action)
+        crate::ui::dialogs::scripts::seed();
         Self::auto_start_tunnels(&self.state, &self.tunnel_manager);
 
         // Health check polling for standalone tunnels (every 5 seconds)

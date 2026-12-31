@@ -29,6 +29,18 @@ impl Node {
     pub fn is_split(&self) -> bool {
         matches!(self, Self::Split { .. })
     }
+    /// For every split, first to last, whether its panes are on top of each other.
+    pub fn directions(&self) -> Vec<bool> {
+        match self {
+            Self::Leaf { .. } => vec![],
+            Self::Split { columns, a, b, .. } => {
+                let mut v = vec![!columns];
+                v.extend(a.directions());
+                v.extend(b.directions());
+                v
+            }
+        }
+    }
     /// Splits a pane; `columns` puts the new pane to the right, else below.
     pub fn split(&mut self, pane: PaneId, columns: bool, new_split: PaneId, new_leaf: PaneId) -> bool {
         match self {
