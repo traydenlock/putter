@@ -19,9 +19,9 @@ use crate::ui::form::{Dialog, Form};
 #[path = "editor_protocols.rs"]
 mod protocols;
 #[path = "editor_save.rs"]
-mod save;
+pub mod save;
 #[path = "editor_tabs.rs"]
-mod tabs;
+pub mod tabs;
 use protocols::Protocols;
 
 /// The protocols in the order of the choice.
@@ -527,7 +527,7 @@ impl Editor {
             }
             environment(f, "Inherit takes the environment of the group", &mut self.c.environment);
             if jump.is_some() {
-                self.fallbacks(f);
+                fallbacks(f, self.old.as_ref().map(|c| c.id), &mut self.c.fallback_jump_host_ids, &mut self.add_jump);
             }
         });
         if network || self.uses_password() {
@@ -552,44 +552,6 @@ impl Editor {
                     }
                 }
                 f.area("Description", &mut self.description, 3);
-            });
-        });
-    }
-    fn fallbacks(&mut self, f: &mut Form) {
-        let hosts = jump_hosts(self.old.as_ref().map(|c| c.id), &self.c.fallback_jump_host_ids);
-        let ids = &mut self.c.fallback_jump_host_ids;
-        let add_jump = &mut self.add_jump;
-        f.expander("Fallback Jump Hosts", "Tried in order when the Jump Host is unreachable", |f| {
-            let mut act = None;
-            for (i, id) in ids.iter().enumerate() {
-                let label = hosts
-                    .iter()
-                    .find(|h| h.0 == Some(*id))
-                    .map_or_else(|| i18n("(unknown connection)"), |h| h.1.clone());
-                let b = [("arrow-up", "Move Up"), ("arrow-down", "Move Down"), ("minus", "Remove")];
-                if let Some(b) = f.item(id, "", &label, "", &[], &b, false).button {
-                    act = Some((i, b));
-                }
-            }
-            match act {
-                Some((i, 0)) if i > 0 => ids.swap(i, i - 1),
-                Some((i, 1)) if i + 1 < ids.len() => ids.swap(i, i + 1),
-                Some((i, 2)) => {
-                    ids.remove(i);
-                }
-                _ => {}
-            }
-            let free: Vec<_> = hosts.iter().filter(|h| h.0.is_some_and(|id| !ids.contains(&id))).collect();
-            *add_jump = (*add_jump).min(free.len().saturating_sub(1));
-            f.enabled(!free.is_empty(), |f| {
-                let names: Vec<&str> = free.iter().map(|h| h.1.as_str()).collect();
-                f.combo("Fallback Jump Host to Add", "", add_jump, &names);
-                if f.row_button("Add Fallback Jump Host", "", "Add")
-                    && let Some(id) = free.get(*add_jump).and_then(|h| h.0)
-                {
-                    ids.push(id);
-                    f.changed = true;
-                }
             });
         });
     }
@@ -741,6 +703,9 @@ const TABS: [(&str, &str); 6] = [
 ];
 
 impl Dialog for Editor {
+    fn guarded(&self) -> bool {
+        true
+    }
     fn size(&self) -> (f32, f32) {
         (640., 720.)
     }

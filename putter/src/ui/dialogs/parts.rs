@@ -634,3 +634,40 @@ pub fn jump_hosts(own: Option<Uuid>, keep: &[Uuid]) -> Vec<(Option<Uuid>, String
     })
     .unwrap_or_default()
 }
+/// Jump hosts to try when the first one is down.
+pub fn fallbacks(f: &mut Form, own: Option<Uuid>, ids: &mut Vec<Uuid>, add_jump: &mut usize) {
+    let hosts = jump_hosts(own, ids);
+    f.expander("Fallback Jump Hosts", "Tried in order when the Jump Host is unreachable", |f| {
+        let mut act = None;
+        for (i, id) in ids.iter().enumerate() {
+            let label = hosts
+                .iter()
+                .find(|h| h.0 == Some(*id))
+                .map_or_else(|| i18n("(unknown connection)"), |h| h.1.clone());
+            let b = [("arrow-up", "Move Up"), ("arrow-down", "Move Down"), ("minus", "Remove")];
+            if let Some(b) = f.item(id, "", &label, "", &[], &b, false).button {
+                act = Some((i, b));
+            }
+        }
+        match act {
+            Some((i, 0)) if i > 0 => ids.swap(i, i - 1),
+            Some((i, 1)) if i + 1 < ids.len() => ids.swap(i, i + 1),
+            Some((i, 2)) => {
+                ids.remove(i);
+            }
+            _ => {}
+        }
+        let free: Vec<_> = hosts.iter().filter(|h| h.0.is_some_and(|id| !ids.contains(&id))).collect();
+        *add_jump = (*add_jump).min(free.len().saturating_sub(1));
+        f.enabled(!free.is_empty(), |f| {
+            let names: Vec<&str> = free.iter().map(|h| h.1.as_str()).collect();
+            f.combo("Fallback Jump Host to Add", "", add_jump, &names);
+            if f.row_button("Add Fallback Jump Host", "", "Add")
+                && let Some(id) = free.get(*add_jump).and_then(|h| h.0)
+            {
+                ids.push(id);
+                f.changed = true;
+            }
+        });
+    });
+}

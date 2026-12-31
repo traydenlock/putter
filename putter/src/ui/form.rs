@@ -60,6 +60,29 @@ pub struct Mem {
     focused_first: bool,
     /// The key recorder that is waiting for a combination.
     pub recording: Option<u64>,
+    dirty: bool,
+    discard: Rc<std::cell::Cell<bool>>,
+}
+impl Mem {
+    /// Whether the dialog may close now. Asks first when changes would be lost.
+    pub fn may_close(&self, guarded: bool) -> bool {
+        if !guarded || !self.dirty || self.discard.get() {
+            return true;
+        }
+        let discard = self.discard.clone();
+        super::alert(
+            &i18n("Discard Changes?"),
+            &i18n("Your unsaved changes will be lost."),
+            vec![("keep", i18n("Keep Editing"), Look::Default), ("discard", i18n("Discard"), Look::Destructive)],
+            move |r| {
+                if r == "discard" {
+                    discard.set(true);
+                    super::refresh();
+                }
+            },
+        );
+        false
+    }
 }
 
 pub trait Dialog {
@@ -71,6 +94,10 @@ pub trait Dialog {
     fn closed(&mut self) {}
     /// A key press before the fields see it. True when it is used up.
     fn key(&mut self, _: &Keystroke) -> bool {
+        false
+    }
+    /// Whether changes made in it are lost when it closes.
+    fn guarded(&self) -> bool {
         false
     }
     /// Whether Escape and the X may close it now.
@@ -98,6 +125,9 @@ pub struct Form<'a, 'b> {
     enabled: bool,
     first_input: Option<FocusHandle>,
     pub alert: bool,
+    /// Cancel was pressed. Such dialogs have no X.
+    asked: bool,
+    cancels: bool,
     dirty: bool,
     /// Rows are only drawn when their title matches this text.
     pub filter: String,
@@ -140,6 +170,8 @@ impl<'a, 'b> Form<'a, 'b> {
             enabled: true,
             first_input: None,
             alert: false,
+            asked: false,
+            cancels: false,
             dirty: false,
             filter: String::new(),
             matches: 0,
@@ -184,9 +216,11 @@ impl<'a, 'b> Form<'a, 'b> {
             let mut f = Form::new(window, cx, mem);
             let again = !f.now.is_empty();
             d.draw(&mut f);
-            if f.clicked(CLOSE) && d.can_close() {
+            f.mem.dirty |= f.changed;
+            if (f.clicked(CLOSE) || f.asked) && d.can_close() && f.mem.may_close(d.guarded()) {
                 f.close = true;
             }
+            f.close |= f.mem.discard.get();
             if f.close || pass == 3 || (!again && !f.dirty && f.mem.inbox.is_empty()) {
                 let close = f.close;
                 let focus = f.first_input.take().filter(|_| !f.mem.focused_first);
@@ -241,9 +275,8 @@ impl<'a, 'b> Form<'a, 'b> {
                 .into_any_element();
         }
         let scroll = self.scroll_handle(0);
-        let has_start = !self.start.is_empty();
         let mut end = std::mem::take(&mut self.end);
-        if !has_start {
+        if !self.cancels {
             let inbox = self.mem.inbox.clone();
             end.push(
                 super::round_button("dialog-close", "x")
@@ -305,7 +338,7 @@ impl<'a, 'b> Form<'a, 'b> {
                                     .flex_col()
                                     .flex_none()
                                     .w_full()
-                                    .max_w(px(640.))
+                                    .max_w(px(if w > 800. { w } else { 640. }))
                                     .mx_auto()
                                     .px(px(18.))
                                     .pt(px(8.))
@@ -408,6 +441,11 @@ impl<'a, 'b> Form<'a, 'b> {
     pub fn title(&mut self, t: impl Into<String>) {
         self.title = t.into();
     }
+    /// Puts the keyboard in the first field again, for a new page.
+    pub fn refocus(&mut self) {
+        self.mem.focused_first = false;
+        self.mem.scrolls.remove(&0);
+    }
     pub fn subtitle(&mut self, t: impl Into<String>) {
         self.subtitle = t.into();
     }
@@ -416,9 +454,8 @@ impl<'a, 'b> Form<'a, 'b> {
         self.clicked(CLOSE)
     }
     pub fn cancel_button(&mut self) {
-        if self.header_start("Cancel") {
-            self.close = true;
-        }
+        self.cancels = true;
+        self.asked |= self.header_start("Cancel");
     }
     pub fn header_start(&mut self, label: &str) -> bool {
         let id = self.id(("start", label));
@@ -515,6 +552,47 @@ impl<'a, 'b> Form<'a, 'b> {
                 .child(div().text_size(px(22.)).font_weight(FontWeight::EXTRA_BOLD).child(i18n(title)))
                 .child(div().text_color(p.dim).text_center().max_w(px(420.)).child(i18n(text))),
         );
+    }
+    /// A button with an icon over a title and a line below, for grids.
+    pub fn tile(&mut self, key: impl Hash, name: &str, title: &str, subtitle: &str) -> bool {
+        let id = self.id(("tile", key));
+        let p = pal();
+        let e = super::style::card()
+            .id(("tile", id))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .p(px(10.))
+            .min_h(px(84.))
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .child(super::sidebar::item_icon(name, 24., p.fg))
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_center().child(title.to_string()))
+            .when(!subtitle.is_empty(), |d| {
+                d.child(div().text_size(px(12.)).text_color(p.dim).text_center().child(subtitle.to_string()))
+            })
+            .on_click(self.on_click(id));
+        self.add(e);
+        self.clicked(id)
+    }
+    /// What each closure adds, side by side in columns of the same width.
+    pub fn columns<R>(&mut self, count: usize, mut f: impl FnMut(&mut Self, usize) -> R) -> Vec<R> {
+        let mut row = div().flex().w_full().gap(px(10.));
+        let mut all = vec![];
+        for i in 0..count {
+            let mut r = None;
+            let v = self.collect(|s| r = Some(f(s, i)));
+            row = row.child(div().flex().flex_col().flex_1().min_w(px(0.)).gap(px(8.)).children(v));
+            all.extend(r);
+        }
+        self.add(row);
+        all
+    }
+    /// A small heading in the content.
+    pub fn heading(&mut self, t: &str) {
+        self.add(div().font_weight(FontWeight::BOLD).child(i18n(t)));
     }
     /// Read-only monospace text that can be long.
     pub fn code(&mut self, t: &str, height: f32) {

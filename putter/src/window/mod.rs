@@ -13,6 +13,7 @@ mod network_monitor;
 mod prompt_autofill;
 pub(crate) mod protocols;
 mod protocols_ssh;
+pub mod quick;
 mod rdp_vnc;
 mod resume_monitor;
 mod session_lifecycle;

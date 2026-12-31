@@ -146,6 +146,9 @@ pub fn apply_theme(cx: &mut App) {
 /// Lucide's name for a GNOME symbolic icon.
 fn lucide(name: &str) -> &str {
     let n = name.strip_suffix("-symbolic").unwrap_or(name);
+    if n.starts_with("fa-brands") {
+        return "cloud";
+    }
     match n {
         "dialog-warning" => "triangle-alert",
         "dialog-error" => "circle-x",

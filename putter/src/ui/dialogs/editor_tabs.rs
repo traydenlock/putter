@@ -406,39 +406,7 @@ impl Tabs {
     }
     pub fn automation(&mut self, f: &mut Form, c: &mut Connection) {
         rules(f, &mut c.automation.expect_rules, &mut self.template, &mut self.rule_test);
-        let own = &mut c.automation.auto_scripts;
-        let scripts = &mut self.scripts;
-        f.group("Auto-run Scripts", "Scripts from the script library to run after this connection's session starts", |f| {
-            if own.is_empty() {
-                f.info("No auto-run scripts", "");
-            }
-            let mut gone = None;
-            for (i, s) in own.iter_mut().enumerate() {
-                f.scope(("auto", i), |f| {
-                    let mut names = vec![i18n("(None)")];
-                    names.extend(scripts.iter().cloned());
-                    if !s.is_empty() && !scripts.contains(s) {
-                        names.push(i18n_f("{} (not in this library)", &[s]));
-                    }
-                    let mut at = scripts
-                        .iter()
-                        .position(|n| n == s)
-                        .map_or(if s.is_empty() { 0 } else { names.len() - 1 }, |i| i + 1);
-                    if f.combo("Script", "", &mut at, &names) {
-                        *s = at.checked_sub(1).and_then(|i| scripts.get(i)).cloned().unwrap_or_default();
-                    }
-                    if f.row_button("Remove from this list", "", "Remove") {
-                        gone = Some(i);
-                    }
-                });
-            }
-            if let Some(i) = gone {
-                own.remove(i);
-            }
-        });
-        if f.button("Add Script", Look::Default) {
-            c.automation.auto_scripts.push(String::new());
-        }
+        auto_scripts(f, &mut c.automation.auto_scripts, &self.scripts, "Scripts from the script library to run after this connection's session starts");
         let macros = &mut c.automation.command_macros;
         let keys = read(|s| s.settings().keybindings.clone()).unwrap_or_default();
         f.group("Command Macros", "Commands sent with a shortcut while this connection's terminal has keyboard focus", |f| {
@@ -705,4 +673,38 @@ pub fn login(f: &mut Form, a: &mut AutomationConfig, timeout: &mut u32) {
         f.opt_entry_hint("Password Prompt", "Expected text; empty detects Password: in every supported language", &mut a.password_prompt, "Password:");
         f.number("Login Timeout (seconds)", "How long to watch for the prompt; 0 = default (10 s)", timeout, (0, 600), 5);
     });
+}
+/// The list of library scripts that run when a session starts.
+pub fn auto_scripts(f: &mut Form, own: &mut Vec<String>, scripts: &[String], description: &str) {
+    f.group("Auto-run Scripts", description, |f| {
+        if own.is_empty() {
+            f.info("No auto-run scripts", "");
+        }
+        let mut gone = None;
+        for (i, s) in own.iter_mut().enumerate() {
+            f.scope(("auto", i), |f| {
+                let mut names = vec![i18n("(None)")];
+                names.extend(scripts.iter().cloned());
+                if !s.is_empty() && !scripts.contains(s) {
+                    names.push(i18n_f("{} (not in this library)", &[s]));
+                }
+                let mut at = scripts
+                    .iter()
+                    .position(|n| n == s)
+                    .map_or(if s.is_empty() { 0 } else { names.len() - 1 }, |i| i + 1);
+                if f.combo("Script", "", &mut at, &names) {
+                    *s = at.checked_sub(1).and_then(|i| scripts.get(i)).cloned().unwrap_or_default();
+                }
+                if f.row_button("Remove from this list", "", "Remove") {
+                    gone = Some(i);
+                }
+            });
+        }
+        if let Some(i) = gone {
+            own.remove(i);
+        }
+    });
+    if f.button("Add Script", Look::Default) {
+        own.push(String::new());
+    }
 }

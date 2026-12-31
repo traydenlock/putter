@@ -752,7 +752,7 @@ impl MainView {
     }
     pub fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(m) = self.modals.last_mut() else { return false };
-        if m.dialog.can_close() {
+        if m.dialog.can_close() && m.mem.may_close(m.dialog.guarded()) {
             let mut m = self.modals.pop().expect("checked above");
             m.dialog.closed();
             self.after_modal(window, cx);

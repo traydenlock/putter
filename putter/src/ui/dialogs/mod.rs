@@ -15,6 +15,7 @@ pub mod key_setup;
 pub mod logs;
 pub mod netscan;
 pub mod palette;
+pub mod partial;
 pub mod parts;
 pub mod password;
 pub mod quick_connect;
