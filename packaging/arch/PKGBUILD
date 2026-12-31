@@ -6,7 +6,7 @@ pkgdesc='Manage SSH, RDP, VNC, Telnet, serial and other remote connections (GPUI
 arch=('x86_64')
 url='https://github.com/totoshko88/RustConn'
 license=('GPL-3.0-or-later')
-depends=('alsa-lib' 'dbus' 'fontconfig' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxcb'
+depends=('alsa-lib' 'dbus' 'fontconfig' 'libgcc' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxcb'
          'libxkbcommon' 'libxkbcommon-x11' 'openssh' 'openssl-3' 'vulkan-icd-loader' 'wayland' 'xdg-utils' 'zlib')
 makedepends=('cargo' 'clang' 'cmake' 'gettext' 'pkgconf')
 optdepends=('vulkan-driver: drawing the interface on the graphics card'
