@@ -145,9 +145,13 @@ impl Settings {
         if self.fonts.is_empty() {
             self.fonts = monospace_fonts(f, &self.s.terminal.font_family);
         }
-        if let Some(name) = self.themes.take() {
+        // A new terminal theme is used and saved at once, also when it is an
+        // edited one with the name it had.
+        let before = self.s.terminal.color_theme.clone();
+        let picked = self.themes.take();
+        let mut use_theme = picked.is_some();
+        if let Some(name) = picked {
             self.s.terminal.color_theme = name;
-            f.changed = true;
         }
         let t = &mut self.s.terminal;
         f.group("Font", "", |f| {
@@ -183,11 +187,14 @@ impl Settings {
                 Some(_) => {
                     TerminalTheme::remove_custom_theme(&t.color_theme);
                     t.color_theme = "Dark".into();
-                    f.changed = true;
                 }
                 None => {}
             }
         });
+        use_theme |= t.color_theme != before;
+        if use_theme {
+            apply::terminal_theme(&t.color_theme);
+        }
         f.group("Cursor", "", |f| {
             let same = |all: &[&str]| all.iter().map(|n| (n.to_string(), i18n(n))).collect::<Vec<_>>();
             f.pick("Shape", "Cursor shape in the terminal", &mut t.cursor_shape, &same(&["Block", "IBeam", "Underline"]));
@@ -339,11 +346,12 @@ impl Settings {
                     }
                 });
             }
-            f.switch(
-                "Resize sidebar by dragging",
-                "Drag the sidebar's edge to change the width above",
-                &mut ui.sidebar_drag_resize,
-            );
+            let mut drag = crate::ui::schemes::sidebar_drag();
+            if f.switch("Resize sidebar by dragging", "Drag the sidebar's edge to change the width above", &mut drag)
+                && let Err(e) = crate::ui::schemes::set_sidebar_drag(drag)
+            {
+                fail(&i18n("Settings Could Not Be Saved"), &e.to_string());
+            }
             f.number(
                 "Sidebar row spacing",
                 "Vertical space above and below each connection row, in pixels. Lower values fit more hosts on screen. Applied instantly",

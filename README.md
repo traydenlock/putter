@@ -18,8 +18,8 @@ A Vulkan driver is needed. Without a graphics card, install `vulkan-swrast`.
 
 ## AppImage
 
-    chmod +x Putter-0.31.0-3-x86_64.AppImage
-    ./Putter-0.31.0-3-x86_64.AppImage
+    chmod +x Putter-0.31.0-4-x86_64.AppImage
+    ./Putter-0.31.0-4-x86_64.AppImage
 
 It needs glibc 2.39 or later (Arch, Ubuntu 24.04, Debian 13, Fedora 40). `packaging/appimage/build.sh` builds it.
 

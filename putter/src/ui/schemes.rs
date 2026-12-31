@@ -225,6 +225,7 @@ struct Plasma {
 }
 thread_local! {
     static THEME: RefCell<String> = RefCell::new(DESKTOP.into());
+    static SIDEBAR_DRAG: Cell<bool> = const { Cell::new(true) };
     static PLASMA: RefCell<Plasma> = RefCell::default();
     static STAMPS: RefCell<Vec<Option<SystemTime>>> = const { RefCell::new(vec![]) };
     /// GNOME's accent color.
@@ -341,19 +342,39 @@ pub fn desktop_scheme(wish: ColorScheme, system_dark: bool) -> Scheme {
 
 // ---- the choice -------------------------------------------------------------------
 
-/// Kept apart from RustConn's `settings.toml`: RustConn drops what it doesn't know.
+/// Putter's own settings, kept apart from RustConn's `config.toml`.
 #[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 struct Saved {
     theme: String,
+    /// RustConn has this too, but off unless asked for, and saved as such.
+    sidebar_drag: bool,
+}
+impl Default for Saved {
+    fn default() -> Self {
+        Saved { theme: DESKTOP.into(), sidebar_drag: true }
+    }
 }
 fn file() -> Option<PathBuf> {
     rustconn_core::config::rustconn_config_dir().map(|d| d.join("putter.json"))
 }
 pub fn load() {
     let saved = file().and_then(|f| std::fs::read(f).ok()).and_then(|t| serde_json::from_slice::<Saved>(&t).ok());
-    if let Some(s) = saved.filter(|s| built_in(&s.theme).is_some()) {
+    let s = saved.unwrap_or_default();
+    SIDEBAR_DRAG.set(s.sidebar_drag);
+    if built_in(&s.theme).is_some() {
         THEME.with(|t| *t.borrow_mut() = s.theme);
     }
+}
+fn save() -> std::io::Result<()> {
+    let Some(f) = file() else { return Ok(()) };
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let text = serde_json::to_vec_pretty(&Saved { theme: chosen(), sidebar_drag: sidebar_drag() })?;
+    let part = f.with_extension("json.part");
+    std::fs::write(&part, text)?;
+    std::fs::rename(part, f)
 }
 pub fn chosen() -> String {
     THEME.with(|t| t.borrow().clone())
@@ -365,14 +386,15 @@ pub fn chosen_name() -> Option<String> {
 /// Uses a theme from now on.
 pub fn choose(id: &str) -> std::io::Result<()> {
     THEME.with(|t| *t.borrow_mut() = id.to_string());
-    let Some(f) = file() else { return Ok(()) };
-    if let Some(d) = f.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let text = serde_json::to_vec_pretty(&Saved { theme: id.to_string() })?;
-    let part = f.with_extension("json.part");
-    std::fs::write(&part, text)?;
-    std::fs::rename(part, f)
+    save()
+}
+/// Whether the edge of the sidebar can be dragged.
+pub fn sidebar_drag() -> bool {
+    SIDEBAR_DRAG.get()
+}
+pub fn set_sidebar_drag(on: bool) -> std::io::Result<()> {
+    SIDEBAR_DRAG.set(on);
+    save()
 }
 /// Works out which scheme applies.
 pub fn update(wish: ColorScheme, system_dark: bool) -> Colors {
@@ -451,6 +473,11 @@ mod tests {
         let mut g = Groups::new();
         read_ini("[General]\nColorScheme=BreezeLight", &mut g);
         assert!(!plasma_from(&mut g).scheme.unwrap().colors.dark);
+    }
+    #[test]
+    fn settings_of_the_first_version_are_read() {
+        let s: Saved = serde_json::from_str(r#"{"theme":"Sweet"}"#).unwrap();
+        assert!(s.sidebar_drag && s.theme == "Sweet");
     }
     #[test]
     fn broken_colors_are_refused() {

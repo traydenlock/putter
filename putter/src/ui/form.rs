@@ -63,6 +63,48 @@ pub struct Mem {
     pub recording: Option<u64>,
     dirty: bool,
     discard: Rc<std::cell::Cell<bool>>,
+    pub place: Rc<Place>,
+}
+
+/// Where a dialog was dragged to.
+#[derive(Default)]
+pub struct Place {
+    /// How far from the middle of the window.
+    offset: std::cell::Cell<Point<Pixels>>,
+    /// The pointer and the offset when the title bar was pressed.
+    grab: std::cell::Cell<Option<(Point<Pixels>, Point<Pixels>)>>,
+    window: std::cell::Cell<Size<Pixels>>,
+}
+impl Place {
+    pub fn grab(&self, pointer: Point<Pixels>) {
+        self.grab.set(Some((pointer, self.offset.get())));
+    }
+    pub fn release(&self) {
+        self.grab.set(None);
+    }
+    /// Follows the pointer, which stays in the window and so keeps the title
+    /// bar in reach. True when the dialog moved.
+    pub fn drag(&self, pointer: Point<Pixels>, window: Size<Pixels>) -> bool {
+        let Some((from, offset)) = self.grab.get() else { return false };
+        let inside = point(
+            pointer.x.clamp(px(0.), window.width.max(px(0.))),
+            pointer.y.clamp(px(0.), window.height.max(px(0.))),
+        );
+        let new = offset + (inside - from);
+        self.offset.replace(new) != new
+    }
+    /// The offset to draw at. A dialog returns to the middle when the size of
+    /// the window changes, since it could be out of reach.
+    pub fn offset(&self, window: Size<Pixels>) -> Point<Pixels> {
+        if self.window.replace(window) != window {
+            self.offset.set(Point::default());
+            self.grab.set(None);
+        }
+        self.offset.get()
+    }
+    pub fn moved(&self) -> bool {
+        self.offset.get() != Point::default()
+    }
 }
 impl Mem {
     /// Whether the dialog may close now. Asks first when changes would be lost.
@@ -380,6 +422,8 @@ impl<'a, 'b> Form<'a, 'b> {
     fn assemble(mut self, (w, h): (f32, f32)) -> AnyElement {
         let p = pal();
         let body = self.out.pop().unwrap_or_default();
+        let place = self.mem.place.clone();
+        let grab = move |e: &MouseDownEvent, _: &mut Window, _: &mut App| place.grab(e.position);
         if self.alert {
             return div()
                 .flex()
@@ -405,7 +449,8 @@ impl<'a, 'b> Form<'a, 'b> {
                                 .text_center()
                                 .text_size(px(20.))
                                 .font_weight(FontWeight::EXTRA_BOLD)
-                                .child(self.title.clone()),
+                                .child(self.title.clone())
+                                .on_mouse_down(MouseButton::Left, grab),
                         )
                         .children(body),
                 )
@@ -452,6 +497,7 @@ impl<'a, 'b> Form<'a, 'b> {
                     .items_center()
                     .h(px(47.))
                     .px(px(8.))
+                    .on_mouse_down(MouseButton::Left, grab)
                     .child(div().flex().flex_1().gap(px(6.)).children(self.start))
                     .child(
                         div()
@@ -1888,5 +1934,30 @@ impl Mem {
     /// The first field gets the keyboard when the dialog is drawn again.
     pub fn focus_again(&mut self) {
         self.focused_first = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn a_dialog_follows_the_pointer_and_stays_in_reach() {
+        let (p, window) = (Place::default(), size(px(1000.), px(800.)));
+        assert_eq!(p.offset(window), Point::default());
+        assert!(!p.drag(point(px(5.), px(5.)), window), "not pressed");
+        p.grab(point(px(500.), px(100.)));
+        assert!(p.drag(point(px(700.), px(150.)), window));
+        assert_eq!(p.offset(window), point(px(200.), px(50.)));
+        p.drag(point(px(5000.), px(-90.)), window);
+        assert_eq!(p.offset(window), point(px(500.), px(-100.)));
+        p.release();
+        assert!(!p.drag(point(px(1.), px(1.)), window));
+        p.grab(point(px(500.), px(100.)));
+        p.drag(point(px(510.), px(100.)), window);
+        assert_eq!(p.offset(window).x, px(510.), "a second drag goes on from there");
+        assert_eq!(p.offset(size(px(500.), px(400.))), Point::default());
     }
 }

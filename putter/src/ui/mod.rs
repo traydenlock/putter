@@ -1573,18 +1573,41 @@ impl MainView {
             if i + 1 == top {
                 focus = f.or_else(|| opened.then(|| self.focus.clone()));
             }
-            let shade = if pal().dark { 0.45 } else { 0.25 };
+            let size = window.viewport_size();
+            let at = m.mem.place.offset(size);
+            // Who moves a dialog away wants to see what is behind it.
+            let shade = match pal().dark {
+                _ if m.mem.place.moved() => 0.,
+                true => 0.45,
+                false => 0.25,
+            };
+            let (moving, dropped) = (m.mem.place.clone(), m.mem.place.clone());
             out.push(
                 div()
                     .id(("modal", i))
                     .absolute()
                     .inset_0()
                     .occlude()
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .bg(fade(gpui_kit::black(), shade))
-                    .child(element)
+                    .on_mouse_move(cx.listener(move |_, e: &MouseMoveEvent, window, cx| {
+                        if e.pressed_button != Some(MouseButton::Left) {
+                            moving.release();
+                        } else if moving.drag(e.position, window.viewport_size()) {
+                            cx.notify();
+                        }
+                    }))
+                    .on_mouse_up(MouseButton::Left, move |_, _, _| dropped.release())
+                    .child(
+                        div()
+                            .absolute()
+                            .left(at.x)
+                            .top(at.y)
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(element),
+                    )
                     .into_any_element(),
             );
             kept.push(m);
@@ -1728,7 +1751,7 @@ impl Render for MainView {
                 .into_any_element();
         };
         let (compact, resizable) = with_state(&w.state, |s| {
-            (s.settings().ui.compact_ui, s.settings().ui.sidebar_drag_resize)
+            (s.settings().ui.compact_ui, schemes::sidebar_drag())
         });
         let narrow = size.width < px(680.);
         OVERLAY.set(narrow);
@@ -1784,12 +1807,14 @@ impl Render for MainView {
                     d.child(
                         div()
                             .id("side-edge")
+                            .occlude()
                             .absolute()
-                            .right(px(-3.))
+                            .right(px(0.))
                             .top_0()
                             .bottom_0()
-                            .w(px(7.))
+                            .w(px(6.))
                             .cursor_col_resize()
+                            .hover(|s| s.border_r_2().border_color(pal().accent))
                             .on_drag(DragSide, |d, _, _, cx| cx.new(|_| d.clone())),
                     )
                 })
@@ -1836,6 +1861,12 @@ impl Render for MainView {
                 v.side_width = rustconn_core::config::clamp_sidebar_width(x) as f32;
                 SIDE_WIDTH.set(v.side_width);
                 cx.notify();
+            }))
+            .on_drop::<DragSide>(cx.listener(|v, _, _, _| {
+                if let Some(w) = &v.win {
+                    let width = v.side_width as i32;
+                    actions::change_settings(w, |s| s.ui.sidebar_width = Some(width));
+                }
             }))
             .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
                 crate::app_lock::note_input();

@@ -28,6 +28,13 @@ pub fn apply(settings: AppSettings) {
     persist(settings);
 }
 
+/// Saves the terminal theme alone and gives it to the open terminals.
+pub fn terminal_theme(name: &str) {
+    let Some(w) = win() else { return };
+    crate::ui::actions::change_settings(&w, |s| s.terminal.color_theme = name.to_string());
+    crate::ui::apply_interface_theme();
+}
+
 fn persist(settings: AppSettings) {
     let Some(w) = win() else { return };
     let retry = settings.clone();
