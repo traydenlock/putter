@@ -109,7 +109,7 @@ fn append_elevated_rules(conn: &rustconn_core::Connection, automation: &mut Auto
 /// `${...}` reference is expanded (host, username, custom command, Expect
 /// responses). When the connection has no ASK answers this returns exactly what
 /// [`connection_globals`] returns, so non-ASK connections are unaffected.
-pub(super) fn resolve_globals_with_ask(
+pub(crate) fn resolve_globals_with_ask(
     state: &SharedAppState,
     connection_id: Uuid,
 ) -> Vec<Variable> {
@@ -344,7 +344,7 @@ pub(super) fn collect_connection_ask_requests(
 /// case the input is returned unchanged — both are `substitute_for_command`
 /// semantics, which is what a host name or a login name being built into an
 /// argument list needs.
-pub(super) fn substitute_variables(input: &str, global_variables: &[Variable]) -> String {
+pub(crate) fn substitute_variables(input: &str, global_variables: &[Variable]) -> String {
     if !input.contains("${") {
         return input.to_string();
     }
@@ -410,7 +410,7 @@ fn title_host_from(
 /// option (`-oProxyCommand=...`), and a variable can carry such a value from
 /// an imported connection. Callers that refuse say so with
 /// [`dash_refusal_message`].
-pub(super) fn resolve_connection_target(
+pub(crate) fn resolve_connection_target(
     host: &str,
     username: Option<&str>,
     variables: &[Variable],
@@ -428,7 +428,7 @@ pub(super) fn resolve_connection_target(
 }
 
 /// What the user is told when [`resolve_connection_target`] refuses a target.
-pub(super) fn dash_refusal_message() -> String {
+pub(crate) fn dash_refusal_message() -> String {
     i18n("The host or user name starts with a dash, so it was not used")
 }
 
@@ -1751,7 +1751,7 @@ pub(super) fn start_gateway_probe(
 
 /// [`start_gateway_probe`] without the failover toasts, for bulk operations that
 /// report per host and would otherwise raise one toast per host.
-pub(super) fn start_gateway_probe_quiet(
+pub(crate) fn start_gateway_probe_quiet(
     state: &SharedAppState,
     connection_id: Uuid,
     retry: impl FnOnce() + 'static,
@@ -3127,7 +3127,7 @@ fn spawn_winrm(
 /// A jump host that cannot be read (state busy, jump host gone) also gives
 /// `None`, with a warning; use [`try_ssh_tunnel_params_via_jump`] to tell the
 /// two apart.
-pub(super) fn ssh_tunnel_params_via_jump(
+pub(crate) fn ssh_tunnel_params_via_jump(
     state: &SharedAppState,
     conn: &rustconn_core::Connection,
     host: String,

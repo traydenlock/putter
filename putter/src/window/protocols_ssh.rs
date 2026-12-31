@@ -810,18 +810,18 @@ fn build_ssh_command_args(
 /// What "Set Up Key Authentication" needs to reach a server the way a live
 /// session does: the target with the session's `ssh` arguments, and the
 /// credentials the same gates would let a session hand to OpenSSH.
-pub(super) struct KeySetupLaunch {
+pub(crate) struct KeySetupLaunch {
     /// Host, port, user and the arguments of a live session.
-    pub(super) target: rustconn_core::ssh_key_setup::SshTarget,
+    pub(crate) target: rustconn_core::ssh_key_setup::SshTarget,
     /// The account password and bastion passwords the gates allow. `Debug`
     /// redacts both.
-    pub(super) credentials: rustconn_core::ssh_key_setup::DeployCredentials,
+    pub(crate) credentials: rustconn_core::ssh_key_setup::DeployCredentials,
     /// An account password goes to OpenSSH through askpass.
-    pub(super) password_sent: bool,
+    pub(crate) password_sent: bool,
     /// A password was available but the connection's options or proxy route
     /// stopped it from being passed (`target_password_askpass_allowed`,
     /// `ssh_config_declares_proxy`), exactly as for a normal connect.
-    pub(super) password_gated_off: bool,
+    pub(crate) password_gated_off: bool,
 }
 
 /// The session arguments for key setup: the identity file first, then the
@@ -859,7 +859,7 @@ fn key_setup_session_args(identity: Option<&str>, extra_args: Vec<String>) -> Ve
 // ponytail: `build_ssh_command_args` reads bastion passwords from the session
 // cache only (no vault read); the `ssh.connect.args` perf span fires here too.
 // Both are the connect path's behaviour, unchanged.
-pub(super) fn build_key_setup_launch(
+pub(crate) fn build_key_setup_launch(
     conn: &rustconn_core::Connection,
     state: &SharedAppState,
     groups: &[rustconn_core::ConnectionGroup],

@@ -13,6 +13,7 @@ pub mod history;
 pub mod icon_picker;
 pub mod import;
 pub mod key_setup;
+mod key_setup_text;
 pub mod logs;
 pub mod netscan;
 pub mod palette;
