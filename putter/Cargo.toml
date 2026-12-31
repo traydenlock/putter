@@ -1,0 +1,47 @@
+[package]
+name = "putter"
+description = "Manage remote connections easily (GPUI front end based on RustConn)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustconn-core = { path = "../rustconn-core", features = ["system-keyring","vnc-embedded","rdp-embedded","gfx-h264","rd-gateway","bitwarden-serve","lock-events"] }
+rustconn-pty-sys = { path = "../rustconn-pty-sys" }
+rustconn-locale-sys = { path = "../rustconn-locale-sys" }
+rustconn-env-sys = { path = "../rustconn-env-sys" }
+gpui-kit = { workspace = true }
+alacritty_terminal = { workspace = true }
+tokio = { workspace = true }
+async-channel = { workspace = true }
+futures = { workspace = true }
+uuid = { workspace = true }
+regex = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+secrecy = { workspace = true }
+zeroize = { workspace = true }
+dirs = { workspace = true }
+shell-words = { workspace = true }
+gettext-rs = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+nix = { workspace = true, features = ["signal", "process", "term"] }
+ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
+resvg = "0.51"
+cpal = "0.18"
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rust-embed = "8"
+smallvec = "1"
+url = "2"
+thiserror = { workspace = true }
+tempfile = { workspace = true }
+gpui_platform = { version = "0.3", features = ["wayland","x11"] }
+
+[features]
+default = ["rdp-embedded"]
+rdp-embedded = []
+# Reserved for a web view inside a tab; web sessions use the browser.
+web-embedded = []
