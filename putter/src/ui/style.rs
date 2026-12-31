@@ -13,7 +13,9 @@ struct Files;
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(Files::get(path).map(|f| f.data))
+        // The widget library asks for `icons/…`.
+        let own = path.strip_prefix("icons/").map(|n| format!("lucide/{n}"));
+        Ok(Files::get(own.as_deref().unwrap_or(path)).map(|f| f.data))
     }
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         Ok(Files::iter().filter(|p| p.starts_with(path)).map(|p| p.to_string().into()).collect())

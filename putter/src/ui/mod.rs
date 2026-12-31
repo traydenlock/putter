@@ -670,6 +670,10 @@ impl MainView {
             .is_some_and(|t| t.0.last_input.get().elapsed().as_secs() < 21 && self.area == Area::Session);
         connecting || (blinks && ACTIVE.get()) || !nb.detached.borrow().is_empty()
     }
+    pub fn set_sidebar_width(&mut self, width: f32) {
+        self.side_width = width;
+        SIDE_WIDTH.set(width);
+    }
     fn recolor_terminals(&self) {
         let Some(w) = &self.win else { return };
         let Ok(s) = w.state.try_borrow() else { return };

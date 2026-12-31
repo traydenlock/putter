@@ -168,6 +168,15 @@ fn filter_text(filters: &std::collections::HashSet<&'static str>) -> String {
     }
 }
 
+/// The size of the names in the tree.
+fn text_size(s: rustconn_core::config::settings::SidebarFontSize) -> f32 {
+    use rustconn_core::config::settings::SidebarFontSize as S;
+    match s {
+        S::Small => 12.,
+        S::Medium => 14.,
+        S::Large => 16.,
+    }
+}
 fn save_searches(v: &MainView, list: Vec<rustconn_core::search::saved::SavedSearch>) {
     if let Some(w) = &v.win
         && let Ok(mut s) = w.state.try_borrow_mut()
@@ -602,6 +611,24 @@ impl MainView {
     // ---- keys ------------------------------------------------------------------------
 
     /// Keys while the list has the focus. True when the key is used up.
+    /// The sidebar width that shows every visible name in full.
+    pub fn sidebar_content_width(&self, window: &Window) -> Option<f32> {
+        let w = self.win.as_ref()?;
+        let (rows, size) = with_state(&w.state, |s| (w.sidebar.rows(s), s.settings().ui.sidebar_font_size));
+        let size = px(text_size(size));
+        let style = window.text_style();
+        rows.iter()
+            .map(|r| {
+                let run = style.to_run(r.name.len());
+                let text = window.text_system().shape_line(r.name.clone().into(), size, &[run], None);
+                let marks = [r.pinned, !r.is_group() && !r.description.trim().is_empty()];
+                let marks = marks.iter().filter(|m| **m).count() as f32 * 19.;
+                // Indent, arrow, icon, status mark, their gaps and the padding.
+                f32::from(text.width) + r.depth as f32 * 18. + 100. + marks
+            })
+            .reduce(f32::max)
+            .map(f32::ceil)
+    }
     pub(super) fn tree_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(w) = self.win.clone() else { return false };
         let sb = &w.sidebar;
@@ -710,11 +737,17 @@ impl MainView {
         let p = pal();
         let Some(w) = self.win.clone() else { return div().into_any_element() };
         let sb = w.sidebar.clone();
-        let (filters_on, smart_on, compact) = with_state(&w.state, |s| {
+        let (filters_on, smart_on, compact, margin, text) = with_state(&w.state, |s| {
             let ui = &s.settings().ui;
-            (ui.show_protocol_filters, ui.show_smart_folders, ui.compact_ui)
+            (
+                ui.show_protocol_filters,
+                ui.show_smart_folders,
+                ui.compact_ui,
+                ui.sidebar_row_margin.min(12) as f32,
+                text_size(ui.sidebar_font_size),
+            )
         });
-        let row_h = if compact { 26. } else { 30. };
+        let row_h = 16. + 2. * margin + (text - 14.) - if compact { 4. } else { 0. };
         let rows = with_state(&w.state, |s| sb.rows(s));
         let searching = sb.is_searching();
         let n = rows.len();
@@ -742,7 +775,7 @@ impl MainView {
             n,
             cx.processor(move |v: &mut Self, range: std::ops::Range<usize>, _, cx| {
                 range
-                    .filter_map(|i| list_rows.get(i).map(|r| v.tree_row(i, r, row_h, &marks, &query, cx)))
+                    .filter_map(|i| list_rows.get(i).map(|r| v.tree_row(i, r, row_h, text, &marks, &query, cx)))
                     .collect::<Vec<_>>()
             }),
         )
@@ -989,6 +1022,7 @@ impl MainView {
         i: usize,
         r: &Row,
         h: f32,
+        text: f32,
         marks: &HashMap<Uuid, u32>,
         query: &str,
         cx: &mut Context<Self>,
@@ -1062,6 +1096,7 @@ impl MainView {
             .items_center()
             .w_full()
             .h(px(h))
+            .text_size(px(text))
             .pl(px(6. + r.depth as f32 * 18.))
             .pr(px(8.))
             .gap(px(7.))

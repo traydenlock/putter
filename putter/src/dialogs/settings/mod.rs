@@ -2,8 +2,12 @@
 use crate::i18n::i18n;
 use rustconn_core::sftp::SocketPathValidation;
 
+pub mod app_lock_change;
+pub mod clients;
 pub mod secrets_tab {
     pub mod detection;
+    pub mod keyring;
+    pub mod logic;
 }
 
 /// Why an ssh-agent socket path will not work, in words for the user.
