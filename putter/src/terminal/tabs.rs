@@ -229,6 +229,18 @@ impl TerminalNotebook {
     fn remove_welcome(&self) {
         self.tabs.borrow_mut().retain(|t| !matches!(t.kind, TabKind::Welcome));
     }
+    /// Shows the icon of an edited connection on its open tabs.
+    pub fn refresh_connection_icon(&self, connection_id: Uuid) {
+        let custom = self.connection_icon_for(connection_id);
+        for (id, info) in self.session_info.borrow().iter() {
+            if info.connection_id == connection_id
+                && let Some(page) = self.sessions.borrow().get(id)
+            {
+                let plain = labels::protocol_icon(&info.protocol).to_string();
+                page.set_icon(if custom.is_empty() { &plain } else { &custom });
+            }
+        }
+    }
     fn add_session(
         &self,
         id: Uuid,
