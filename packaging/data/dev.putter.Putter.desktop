@@ -1,0 +1,19 @@
+[Desktop Entry]
+Name=Putter
+GenericName=Connection Manager
+Comment=Manage remote connections easily
+Exec=putter %U
+Icon=dev.putter.Putter
+Terminal=false
+Type=Application
+Categories=Network;RemoteAccess;
+MimeType=application/x-rdp;application/x-virt-viewer;x-scheme-handler/telnet;x-scheme-handler/vnc;x-scheme-handler/rdp;
+Keywords=ssh;rdp;vnc;spice;mosh;telnet;zerotrust;connection;terminal;remote;kubernetes;k8s;serial;sftp;
+StartupWMClass=dev.putter.Putter
+StartupNotify=true
+X-GNOME-UsesNotifications=true
+Actions=local-shell;
+
+[Desktop Action local-shell]
+Name=Local Shell
+Exec=putter --shell

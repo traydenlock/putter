@@ -1,0 +1,67 @@
+# Putter: GPUI connection manager based on RustConn
+pkgname=putter
+pkgver=0.31.0
+pkgrel=1
+pkgdesc='Manage SSH, RDP, VNC, Telnet, serial and other remote connections (GPUI interface, based on RustConn)'
+arch=('x86_64')
+url='https://github.com/totoshko88/RustConn'
+license=('GPL-3.0-or-later')
+depends=('alsa-lib' 'dbus' 'fontconfig' 'freetype2' 'gcc-libs' 'glibc' 'libx11' 'libxcb'
+         'libxkbcommon' 'libxkbcommon-x11' 'openssh' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+makedepends=('cargo' 'clang' 'cmake' 'gettext' 'pkgconf')
+optdepends=('vulkan-driver: drawing the interface on the graphics card'
+            'vulkan-swrast: drawing the interface without a graphics card'
+            'xdg-desktop-portal: file choosers'
+            'gnome-keyring: storing passwords in the system keyring'
+            'kwallet: storing passwords in KDE Wallet'
+            'libsecret: secret-tool for the system keyring'
+            'keepassxc: storing passwords in a KeePass database'
+            'mc: SFTP in Midnight Commander'
+            'sshpass: password sign-in for Midnight Commander and scripts'
+            'freerdp: external RDP client'
+            'tigervnc: external VNC client'
+            'virt-viewer: SPICE sessions'
+            'picocom: serial connections'
+            'inetutils: Telnet connections'
+            'mosh: MOSH connections'
+            'waypipe: Wayland application forwarding'
+            'kubectl: Kubernetes connections'
+            'openh264: H.264 graphics in RDP sessions'
+            'polkit: serving TFTP on port 69')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+options=('!lto' '!debug')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p putter -p rustconn-cli
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  # The CLI sits beside the application, which starts it for ports below 1024.
+  install -Dm755 -t "$pkgdir/usr/lib/putter" target/release/putter target/release/rustconn-cli
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/putter/putter "$pkgdir/usr/bin/putter"
+  ln -s ../lib/putter/rustconn-cli "$pkgdir/usr/bin/putter-cli"
+
+  local d=packaging/data id=dev.putter.Putter po lang
+  install -Dm644 -t "$pkgdir/usr/share/applications" $d/$id.desktop
+  install -Dm644 -t "$pkgdir/usr/share/metainfo" $d/$id.metainfo.xml
+  install -Dm644 -t "$pkgdir/usr/share/mime/packages" $d/$id-rdp.xml $d/$id-vv.xml
+  install -Dm644 putter/assets/icons/app.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+  for po in po/*.po; do
+    lang=$(basename "$po" .po)
+    install -d "$pkgdir/usr/share/locale/$lang/LC_MESSAGES"
+    msgfmt -o "$pkgdir/usr/share/locale/$lang/LC_MESSAGES/putter.mo" "$po"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICE $d/LICENSE-LUCIDE
+  install -Dm644 putter/assets/fontawesome/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-FONTAWESOME"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

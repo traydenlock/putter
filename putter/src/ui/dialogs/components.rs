@@ -181,7 +181,7 @@ impl Dialog for Components {
                 }
             }
         }
-        f.text(i18n("@@Managed components are installed in your user data directory"));
+        f.text(i18n("Managed components are installed in your user data directory and used only when the system tool is missing."));
         for (category, title, text) in GROUPS {
             let part: Vec<_> = all().into_iter().filter(|c| c.category == category).collect();
             if !part.is_empty() {

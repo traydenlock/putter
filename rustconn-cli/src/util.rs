@@ -400,7 +400,7 @@ pub fn find_or_create_group_id(
 /// The Font Awesome icons the GUI bundles, one `style\tname\tlabel\tterms`
 /// line each; the GUI registers them as `fa-<style>-<name>-symbolic`
 /// (`rustconn/src/fontawesome.rs`).
-const FONTAWESOME_INDEX: &str = include_str!("../../rustconn/assets/fontawesome/index.tsv");
+const FONTAWESOME_INDEX: &str = include_str!("../../putter/assets/fontawesome/index.tsv");
 
 /// Whether `icon` names one of the bundled Font Awesome icons.
 fn is_bundled_fontawesome(icon: &str) -> bool {

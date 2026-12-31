@@ -471,11 +471,20 @@ impl QuicShareClient {
         link: &ShareLink,
         on_bytes: impl Fn(Vec<u8>) + Send + 'static,
     ) -> Result<Self, ShareQuicError> {
-        let config = wtransport::ClientConfig::builder()
+        let hashes = || [wtransport::tls::Sha256Digest::from(link.fingerprint)];
+        let dual_stack = wtransport::ClientConfig::builder()
             .with_bind_default()
-            .with_server_certificate_hashes([wtransport::tls::Sha256Digest::from(link.fingerprint)])
+            .with_server_certificate_hashes(hashes())
             .build();
-        let endpoint = wtransport::Endpoint::client(config)?;
+        // The default binds an IPv6 socket, which fails where IPv6 is disabled.
+        let endpoint = wtransport::Endpoint::client(dual_stack).or_else(|_| {
+            wtransport::Endpoint::client(
+                wtransport::ClientConfig::builder()
+                    .with_bind_address(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))
+                    .with_server_certificate_hashes(hashes())
+                    .build(),
+            )
+        })?;
         let connection = tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(link.url()))
             .await
             .map_err(|_| ShareQuicError::Connect("timed out".into()))?

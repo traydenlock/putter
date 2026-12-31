@@ -87,6 +87,9 @@ impl Dialog for Variables {
         let mut gone = None;
         let duplicates = self.duplicates();
         let (keepass, named) = (self.keepass, self.named);
+        if self.rows.is_empty() {
+            f.text(i18n("Define variables that can be used in connections with ${variable_name} syntax"));
+        }
         f.group(
             "Variables",
             "Define variables that can be used in connections with ${variable_name} syntax",

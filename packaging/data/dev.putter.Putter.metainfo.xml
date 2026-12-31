@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.putter.Putter</id>
+  <name>Putter</name>
+  <summary>Manage remote connections</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="dev.putter">
+    <name>The Putter project</name>
+  </developer>
+  <description>
+    <p>
+      Putter is a connection manager for Linux: SSH, SFTP, RDP, VNC, SPICE, MOSH, Telnet,
+      Serial, WinRM, Web, Kubernetes and Zero Trust connections in a single application.
+      Its interface is drawn with GPUI.
+    </p>
+    <p>Putter is a modified version of RustConn (Copyright Anton Isaiev, Ukraine) with a new interface.</p>
+  </description>
+  <launchable type="desktop-id">dev.putter.Putter.desktop</launchable>
+  <provides>
+    <binary>putter</binary>
+    <mediatype>application/x-rdp</mediatype>
+    <mediatype>application/x-virt-viewer</mediatype>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.31.0" date="2026-12-31"/>
+  </releases>
+</component>

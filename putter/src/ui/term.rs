@@ -960,15 +960,17 @@ fn scrollbar(t: &Terminal, b: Bounds<Pixels>, window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
+    use std::prelude::v1::test;
+
     use super::*;
-    fn k(s: &str) -> Keystroke {
+    fn k(s: &'static str) -> Keystroke {
         let mut k = Keystroke::parse(s).unwrap();
         if k.key.chars().count() == 1 && !k.modifiers.control {
             k.key_char = Some(k.key.clone());
         }
         k
     }
-    fn enc(s: &str, mode: TermMode) -> String {
+    fn enc(s: &'static str, mode: TermMode) -> String {
         let auto = (BackspaceSends::Automatic, DeleteSends::Automatic);
         String::from_utf8(encode_key(&k(s), mode, auto).unwrap()).unwrap()
     }

@@ -295,7 +295,7 @@ impl MainView {
                     .id("menu-items")
                     .flex()
                     .flex_col()
-                    .max_h(px(560.))
+                    .max_h(px((crate::ui::last_size().1 - 90.).max(200.)))
                     .overflow_y_scroll()
                     .track_scroll(&m.scroll)
                     .children(rows),

@@ -157,7 +157,7 @@ fn start_error(name: &str, e: &TunnelManagerError) -> String {
         TunnelManagerError::ProgramNotFound { program } => {
             let remedy = match program.as_str() {
                 "ssh" => i18n("Install the OpenSSH client and try again."),
-                "mptcpize" => i18n("@@It ships with the Multipath TCP tools"),
+                "mptcpize" => i18n("It ships with the Multipath TCP tools (package “mptcpd” on most distributions). Install them, or turn off Multipath TCP for this connection."),
                 _ => i18n("Install it, or make sure it can be found on PATH."),
             };
             i18n_f("“{}” needs {}, which is not installed or not on PATH. {}", &[name, program, &remedy])
@@ -427,7 +427,7 @@ impl Builder {
         }
         let answers =
             vec![("cancel", i18n("Cancel"), Look::Default), ("save", i18n("Save Anyway"), Look::Suggested)];
-        let body = i18n("@@This tunnel is currently running.");
+        let body = i18n("This tunnel is currently running. Saving changes will not restart it automatically. You may need to stop and restart the tunnel for changes to take effect.");
         crate::ui::alert(&i18n("Tunnel is Running"), &body, answers, move |r| {
             if r == "save" {
                 store(t.clone(), new, &saved);

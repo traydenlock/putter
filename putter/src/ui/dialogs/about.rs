@@ -80,7 +80,7 @@ impl Dialog for About {
                 .flex_col()
                 .items_center()
                 .gap(px(8.))
-                .child(img("icons/app.svg").size(px(112.)))
+                .child(crate::ui::logo(112.))
                 .child(div().text_size(px(26.)).font_weight(FontWeight::EXTRA_BOLD).child("Putter"))
                 .child(div().px(px(12.)).py(px(3.)).rounded_full().bg(p.button).child(VERSION))
                 .child(
@@ -96,13 +96,13 @@ impl Dialog for About {
                 ("User Guide", format!("{UPSTREAM}/blob/main/docs/USER_GUIDE.md")),
                 ("Changelog", format!("{UPSTREAM}/blob/main/CHANGELOG.md")),
             ] {
-                if f.item(t, "external-link", &i18n(t), "", &[], &[], true).clicked {
+                if f.item(t, "external-link", &if t == "RustConn" { t.to_string() } else { i18n(t) }, "", &[], &[], true).clicked {
                     open_url(&url);
                 }
             }
         });
         f.group("Credits", "", |f| {
-            links(f, "RustConn developers", &DEVELOPERS);
+            links(f, "Developers", &DEVELOPERS);
             links(f, "Translators", &TRANSLATORS);
             links(f, "Special Thanks", &THANKS);
         });

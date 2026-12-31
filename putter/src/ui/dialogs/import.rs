@@ -279,7 +279,7 @@ impl Review {
             f.group("", "", |f| {
                 toggled = f.switch(
                     "Update saved connections",
-                    "@@Instead of skipping exact duplicates, change the saved",
+                    "Instead of skipping exact duplicates, change the saved connection to the settings of the import. Logins and passwords stay as they are. A copy of the connections file is made first.",
                     &mut self.updates.enabled,
                 );
             });
@@ -351,7 +351,7 @@ impl Review {
         let (title, hint) = if update {
             (
                 i18n_f("Update saved connection ({})", &[&rows.len().to_string()]),
-                i18n("@@Ticked entries change the saved connection to the settings listed under them."),
+                i18n("Ticked entries change the saved connection to the settings listed under them. Nothing else of the saved one changes."),
             )
         } else {
             (section_title(kind, rows.len()), section_hint(kind))
@@ -475,7 +475,7 @@ fn store_credentials(
             )),
             Err(e) => fail(
                 "Passwords Not Saved",
-                &i18n_f("@@The connections were imported, but their passwords could not be stored", &[&e]),
+                &i18n_f("The connections were imported, but their passwords could not be stored in the secret backend: {}. Check the backend in Settings, then delete the imported connections and import the file again.", &[&e]),
             ),
         },
     );

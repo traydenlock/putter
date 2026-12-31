@@ -446,7 +446,8 @@ fn show_shared(host: &str, cols: u16, rows: u16, client: QuicShareClient, bytes:
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::stun_consent_for;
+    use rustconn_core::session::share_quic::StunConsent;
 
     #[test]
     fn only_the_lookup_button_grants_stun_consent() {

@@ -223,7 +223,7 @@ thread_local! {
 /// Asks, then deletes a script from the library.
 pub fn delete(id: &str, done: impl FnOnce() + 'static) {
     let id = id.trim().to_string();
-    let body = i18n_f("@@“{}” will be removed from the script library", &[&id]);
+    let body = i18n_f("“{}” will be removed from the script library, and every connection and group that runs it will stop running it.", &[&id]);
     confirm("Delete Script?", &body, "Delete", move || {
         match library().map(|m| m.delete_script(&id)) {
             Some(Ok(())) => {

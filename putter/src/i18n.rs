@@ -16,7 +16,7 @@
 use gettextrs::{gettext, ngettext};
 
 /// The gettext domain for RustConn
-pub const GETTEXT_DOMAIN: &str = "rustconn";
+pub const GETTEXT_DOMAIN: &str = "putter";
 
 /// Initializes gettext for the application.
 ///
@@ -283,7 +283,7 @@ fn build_locale_has_translations(dir: &str) -> bool {
     if !path.is_dir() {
         return false;
     }
-    // Expect structure: <dir>/<lang>/LC_MESSAGES/rustconn.mo
+    // Expect structure: <dir>/<lang>/LC_MESSAGES/putter.mo
     let Ok(entries) = std::fs::read_dir(path) else {
         return false;
     };
@@ -291,7 +291,7 @@ fn build_locale_has_translations(dir: &str) -> bool {
         entry
             .path()
             .join("LC_MESSAGES")
-            .join("rustconn.mo")
+            .join("putter.mo")
             .is_file()
     })
 }
@@ -419,7 +419,7 @@ fn macos_bundle_locale_dir() -> Option<String> {
 /// Candidates, in order: `<appdir>/usr/share/locale`, then
 /// `<exe_dir>/../share/locale` when `exe_dir` is a relocated `<root>/usr/bin`
 /// other than the host's `/usr/bin` (the binary sits at `$APPDIR/usr/bin`). A
-/// candidate is accepted only if it holds a `rustconn.mo`, so a normal `/usr`
+/// candidate is accepted only if it holds a `putter.mo`, so a normal `/usr`
 /// install with a stray `$APPDIR` falls through to the system directory.
 #[cfg(target_os = "linux")]
 fn appimage_locale_dir(appdir: Option<&str>, exe_dir: Option<&std::path::Path>) -> Option<String> {
@@ -581,8 +581,8 @@ pub fn available_languages() -> Vec<(&'static str, &'static str)> {
 /// `zh-cn` is accepted alongside `zh_CN` because that is what the catalogue —
 /// and therefore this list, and therefore a stored `ui.language` — used to be
 /// called. The hyphenated form was never a valid locale directory name, so
-/// gettext looked for `zh_CN/LC_MESSAGES/rustconn.mo` while every packaging
-/// script installed `zh-cn/LC_MESSAGES/rustconn.mo` and the Chinese translation
+/// gettext looked for `zh_CN/LC_MESSAGES/putter.mo` while every packaging
+/// script installed `zh-cn/LC_MESSAGES/putter.mo` and the Chinese translation
 /// never loaded anywhere. The file is now `po/zh_CN.po`; the alias only keeps an
 /// existing configuration working.
 fn lang_to_locale(lang: &str) -> String {
@@ -804,11 +804,11 @@ mod language_list_tests {
 mod tests {
     use super::appimage_locale_dir;
 
-    /// Creates `<root>/usr/share/locale/uk/LC_MESSAGES/rustconn.mo`.
+    /// Creates `<root>/usr/share/locale/uk/LC_MESSAGES/putter.mo`.
     fn fake_catalogue(root: &std::path::Path) {
         let messages = root.join("usr/share/locale/uk/LC_MESSAGES");
         std::fs::create_dir_all(&messages).expect("create the catalogue directory");
-        std::fs::write(messages.join("rustconn.mo"), b"").expect("write the catalogue");
+        std::fs::write(messages.join("putter.mo"), b"").expect("write the catalogue");
     }
 
     #[test]

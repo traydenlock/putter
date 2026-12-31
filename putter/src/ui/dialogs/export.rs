@@ -149,7 +149,7 @@ impl Dialog for Export {
             }
             Some(Err(e)) => {
                 f.heading("Export Failed");
-                f.text(i18n_f("@@Could not write the export file: {}.", &[e]));
+                f.text(i18n_f("Could not write the export file: {}. Check destination permissions and free disk space.", &[e]));
                 if f.header_end("Close", true) {
                     f.close = true;
                 }
@@ -213,7 +213,7 @@ impl Dialog for Export {
             f.info(
                 "Credentials Storage",
                 &i18n(
-                    "@@Passwords are stored in your password manager and not included in exports.",
+                    "Passwords are stored in your password manager and not included in exports. Export your credential structure separately if needed.",
                 ),
             );
         });

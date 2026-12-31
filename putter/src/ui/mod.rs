@@ -587,7 +587,11 @@ pub fn open_window(size: Size<Pixels>, maximized: bool, cx: &mut App, ready: imp
     });
     cx.spawn(async move |cx| {
         match opened.await {
-            Ok(_) => glib::idle_add_local_once(ready),
+            Ok(_) => {
+                #[cfg(debug_assertions)]
+                follow_test_actions();
+                glib::idle_add_local_once(ready);
+            }
             Err(e) => {
                 eprintln!("putter: the window could not be opened: {e}");
                 cx.update(|cx| cx.quit());
@@ -597,6 +601,18 @@ pub fn open_window(size: Size<Pixels>, maximized: bool, cx: &mut App, ready: imp
     .detach();
 }
 
+/// Runs the actions that a test writes to the file named by PUTTER_ACTIONS.
+#[cfg(debug_assertions)]
+fn follow_test_actions() {
+    let Some(file) = std::env::var_os("PUTTER_ACTIONS") else { return };
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        if let Ok(t) = std::fs::read_to_string(&file) {
+            let _ = std::fs::remove_file(&file);
+            t.lines().for_each(run_action);
+        }
+        glib::ControlFlow::Continue
+    });
+}
 impl MainView {
     /// Windows of detached sessions show the same state.
     fn redraw_detached(&mut self, cx: &mut Context<Self>) {
