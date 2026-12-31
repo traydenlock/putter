@@ -129,10 +129,8 @@ fn main() {
     if let Ok(Some(dir)) = launch::config_dir_arg(&args, cwd.as_deref()) {
         rustconn_core::config::set_config_dir_override(dir);
     }
+    let gettext = i18n::init();
     i18n::apply_language_from_config();
-    if let Err(e) = i18n::init() {
-        eprintln!("Translations are not available: {e}");
-    }
     let checked = match launch::parse(&args, cwd.as_deref()) {
         Ok(launch::Invocation::Help) => {
             println!("{USAGE}");
@@ -159,6 +157,19 @@ fn main() {
         return;
     }
     start_logging();
+    if let Err(e) = gettext {
+        tracing::warn!(%e, "no translations; the interface stays English");
+    }
+    rustconn_core::crash_report::install_panic_hook();
+    rustconn_core::sftp::start_ssh_agent_in_background();
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Putter: failed to start async runtime: {e}");
+            std::process::exit(2);
+        }
+    };
+    let _guard = runtime.enter();
     let later = socket.as_deref().and_then(listen);
     launch::add_pending(requests);
     ui::style::read_desktop_accent();

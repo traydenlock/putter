@@ -271,6 +271,9 @@ pub fn dot(color: Hsla) -> Div {
 pub struct Tip(pub SharedString);
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if super::menu_open() {
+            return div();
+        }
         div().pt(px(8.)).child(
             div()
                 .px(px(10.))

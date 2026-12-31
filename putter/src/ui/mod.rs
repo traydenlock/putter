@@ -45,7 +45,13 @@ thread_local! {
     static SCHEME: Cell<rustconn_core::config::ColorScheme> =
         const { Cell::new(rustconn_core::config::ColorScheme::System) };
     static SYSTEM_DARK: Cell<bool> = const { Cell::new(true) };
+    static MENU_OPEN: Cell<bool> = const { Cell::new(false) };
+    static MOVE_FROM: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
     static OVERLAY: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn menu_open() -> bool {
+    MENU_OPEN.get()
 }
 
 /// Runs `f` with the window as soon as the current event is done.
@@ -1040,6 +1046,17 @@ impl MainView {
                 if e.click_count == 2 {
                     window.zoom_window();
                 } else {
+                    MOVE_FROM.set(Some(e.position));
+                }
+            })
+            // A press on a button in the header is still a click, so the move
+            // starts with the pointer.
+            .on_mouse_move(|e, window, _| {
+                let Some(from) = MOVE_FROM.get() else { return };
+                if e.pressed_button != Some(MouseButton::Left) {
+                    MOVE_FROM.set(None);
+                } else if (e.position - from).magnitude() > 4. {
+                    MOVE_FROM.set(None);
                     window.start_window_move();
                 }
             })
@@ -1558,6 +1575,7 @@ fn style_id(s: &str) -> u64 {
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal();
+        MENU_OPEN.set(self.menu.is_some());
         let size = window.viewport_size();
         let full = window.is_fullscreen();
         if !full {

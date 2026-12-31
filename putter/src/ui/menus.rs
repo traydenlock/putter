@@ -237,11 +237,17 @@ impl MainView {
                 .on_click(cx.listener(move |v, _, _, cx| v.choose(i, cx)))
                 .into_any_element(),
         });
+        let wanted = m
+            .shown()
+            .iter()
+            .map(|(_, i)| i.label.chars().count() as f32 * 7.8 + i.accel.as_ref().map_or(0., |a| a.chars().count() as f32 * 7.2 + 20.) + 84.)
+            .fold(0., f32::max)
+            .min(460.);
         let panel = div()
             .occlude()
             .flex()
             .flex_col()
-            .w(px(m.width.max(280.)))
+            .w(px(m.width.max(280.).max(wanted)))
             .rounded(px(12.))
             .bg(p.popover)
             .border_1()

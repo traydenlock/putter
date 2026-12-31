@@ -239,8 +239,12 @@ impl TerminalNotebook {
         is_embedded: bool,
     ) {
         let icon = Some(self.connection_icon_for(connection_id))
+            .filter(|_| protocol != super::LOCAL_SHELL_PROTOCOL)
             .filter(|i| !i.is_empty())
-            .unwrap_or_else(|| labels::protocol_icon(protocol).to_string());
+            .unwrap_or_else(|| match protocol {
+                super::LOCAL_SHELL_PROTOCOL => "square-terminal".to_string(),
+                p => labels::protocol_icon(p).to_string(),
+            });
         self.sessions.borrow_mut().insert(id, TabPage::new(title, &icon));
         self.session_info.borrow_mut().insert(
             id,

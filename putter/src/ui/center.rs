@@ -1546,10 +1546,10 @@ impl MainView {
                                     ))
                                     .child(div().h(px(10.)))
                                     .child(head("Import Formats"))
-                                    .child(line("file-input", "Asbru-CM, Remmina, SSH config", None))
-                                    .child(line("file-input", "Ansible inventory, Royal TS", None))
-                                    .child(line("file-input", "MobaXterm, mRemoteNG, PuTTY", None))
-                                    .child(line("file-input", "RDP files, virt-viewer, CSV", None)),
+                                    .child(line("file-input", "SSH Config / Ansible / RDP / CSV", None))
+                                    .child(line("file-input", "Remmina / Asbru-CM / MobaXterm / SecureCRT", None))
+                                    .child(line("file-input", "PuTTY / KiTTY / mRemoteNG / Royal TS / RDM", None))
+                                    .child(line("file-input", "Libvirt XML / Virt-Viewer", None)),
                             ),
                     )
                     .child(
