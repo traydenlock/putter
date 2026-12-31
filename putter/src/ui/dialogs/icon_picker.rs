@@ -4,7 +4,7 @@ use gpui_kit::*;
 
 use crate::i18n::i18n;
 use crate::ui::form::{Dialog, Form};
-use crate::ui::style::{pal, tip};
+use crate::ui::style::{R_CONTROL, pal, tip};
 use crate::ui::{Look, sidebar};
 
 const ICONS: &[(&str, &str)] = &[
@@ -210,7 +210,7 @@ impl Dialog for Picker {
                     .items_center()
                     .justify_center()
                     .size(px(42.))
-                    .rounded(px(8.))
+                    .rounded(R_CONTROL)
                     .cursor_pointer()
                     .hover(|d| d.bg(p.hover))
                     .when(emoji, |d| d.text_size(px(22.)).child((*v).to_string()))

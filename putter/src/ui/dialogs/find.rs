@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::win;
 use crate::i18n::i18n;
 use crate::ui::form::{Form, Mem};
-use crate::ui::style::{check_view, icon, pal, tip};
+use crate::ui::style::{R_CONTROL, check_view, icon, pal, tip};
 use crate::ui::{MainView, flat_button, post};
 use crate::vte4::Terminal;
 
@@ -146,7 +146,7 @@ impl Bar {
                                 .h(px(34.))
                                 .px(px(10.))
                                 .gap(px(8.))
-                                .rounded(px(9.))
+                                .rounded(R_CONTROL)
                                 .bg(p.button)
                                 .child(icon("search", 16., p.dim))
                                 .child(Input::new(&state).appearance(false).cleanable(true).w_full().px(px(0.))),

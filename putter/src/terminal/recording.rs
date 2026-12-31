@@ -305,7 +305,7 @@ impl TerminalNotebook {
     /// overlay. The recording is loaded and playback starts automatically.
     pub fn open_playback_tab(&self, entry: &rustconn_core::session::recording::RecordingEntry, settings: &TerminalSettings) {
         let name = entry.metadata.display_name.as_deref().unwrap_or(&entry.metadata.connection_name);
-        let theme = TerminalTheme::resolve(&settings.color_theme, crate::ui::is_dark());
+        let theme = crate::ui::schemes::terminal(&settings.color_theme);
         let p = playback::Playback::new(entry, settings, theme);
         let page = TabPage::new(&i18n_f("Playback: {}", &[name]), "media-playback-start-symbolic");
         self.add_tab(TabKind::Playback(p), page);

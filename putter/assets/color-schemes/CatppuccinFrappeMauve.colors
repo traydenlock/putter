@@ -1,0 +1,70 @@
+# From catppuccin/kde; MIT, Catppuccin.
+# Shortened: translations and effects are left out.
+
+[Colors:Window]
+BackgroundNormal=41, 44, 60
+BackgroundAlternate=35, 38, 52
+DecorationFocus=202, 158, 230
+DecorationHover=81, 87, 109
+ForegroundNormal=198, 208, 245
+ForegroundInactive=165, 173, 206
+ForegroundActive=239, 159, 118
+ForegroundLink=202, 158, 230
+ForegroundNegative=231, 130, 132
+ForegroundNeutral=229, 200, 144
+ForegroundPositive=166, 209, 137
+
+[Colors:View]
+BackgroundNormal=48, 52, 70
+BackgroundAlternate=41, 44, 60
+DecorationFocus=202, 158, 230
+DecorationHover=81, 87, 109
+ForegroundNormal=198, 208, 245
+ForegroundInactive=165, 173, 206
+ForegroundActive=239, 159, 118
+ForegroundLink=202, 158, 230
+ForegroundNegative=231, 130, 132
+ForegroundNeutral=229, 200, 144
+ForegroundPositive=166, 209, 137
+
+[Colors:Button]
+BackgroundNormal=65, 69, 89
+BackgroundAlternate=202, 158, 230
+DecorationFocus=202, 158, 230
+DecorationHover=81, 87, 109
+ForegroundNormal=198, 208, 245
+ForegroundInactive=165, 173, 206
+ForegroundActive=239, 159, 118
+ForegroundLink=202, 158, 230
+ForegroundNegative=231, 130, 132
+ForegroundNeutral=229, 200, 144
+ForegroundPositive=166, 209, 137
+
+[Colors:Header]
+BackgroundNormal=41, 44, 60
+BackgroundAlternate=35, 38, 52
+DecorationFocus=202, 158, 230
+DecorationHover=81, 87, 109
+ForegroundNormal=198, 208, 245
+ForegroundInactive=165, 173, 206
+ForegroundActive=239, 159, 118
+ForegroundLink=202, 158, 230
+ForegroundNegative=231, 130, 132
+ForegroundNeutral=229, 200, 144
+ForegroundPositive=166, 209, 137
+
+[Colors:Selection]
+BackgroundNormal=202, 158, 230
+BackgroundAlternate=202, 158, 230
+DecorationFocus=202, 158, 230
+DecorationHover=81, 87, 109
+ForegroundNormal=17, 17, 27
+ForegroundInactive=17, 17, 27
+ForegroundActive=17, 17, 27
+ForegroundLink=17, 17, 27
+ForegroundNegative=17, 17, 27
+ForegroundNeutral=17, 17, 27
+ForegroundPositive=17, 17, 27
+
+[General]
+Name=Catppuccin Frappé

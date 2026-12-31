@@ -32,6 +32,7 @@ pub mod smart_folder;
 pub mod snippets;
 pub mod statistics;
 pub mod templates;
+pub mod themes;
 pub mod tunnels;
 pub mod variables;
 pub mod vault_entry;

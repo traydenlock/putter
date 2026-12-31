@@ -1,0 +1,70 @@
+# From catppuccin/kde; MIT, Catppuccin.
+# Shortened: translations and effects are left out.
+
+[Colors:Window]
+BackgroundNormal=230, 233, 239
+BackgroundAlternate=220, 224, 232
+DecorationFocus=136, 57, 239
+DecorationHover=188, 192, 204
+ForegroundNormal=76, 79, 105
+ForegroundInactive=108, 111, 133
+ForegroundActive=254, 100, 11
+ForegroundLink=136, 57, 239
+ForegroundNegative=210, 15, 57
+ForegroundNeutral=223, 142, 29
+ForegroundPositive=64, 160, 43
+
+[Colors:View]
+BackgroundNormal=239, 241, 245
+BackgroundAlternate=230, 233, 239
+DecorationFocus=136, 57, 239
+DecorationHover=188, 192, 204
+ForegroundNormal=76, 79, 105
+ForegroundInactive=108, 111, 133
+ForegroundActive=254, 100, 11
+ForegroundLink=136, 57, 239
+ForegroundNegative=210, 15, 57
+ForegroundNeutral=223, 142, 29
+ForegroundPositive=64, 160, 43
+
+[Colors:Button]
+BackgroundNormal=204, 208, 218
+BackgroundAlternate=136, 57, 239
+DecorationFocus=136, 57, 239
+DecorationHover=188, 192, 204
+ForegroundNormal=76, 79, 105
+ForegroundInactive=108, 111, 133
+ForegroundActive=254, 100, 11
+ForegroundLink=136, 57, 239
+ForegroundNegative=210, 15, 57
+ForegroundNeutral=223, 142, 29
+ForegroundPositive=64, 160, 43
+
+[Colors:Header]
+BackgroundNormal=230, 233, 239
+BackgroundAlternate=220, 224, 232
+DecorationFocus=136, 57, 239
+DecorationHover=188, 192, 204
+ForegroundNormal=76, 79, 105
+ForegroundInactive=108, 111, 133
+ForegroundActive=254, 100, 11
+ForegroundLink=136, 57, 239
+ForegroundNegative=210, 15, 57
+ForegroundNeutral=223, 142, 29
+ForegroundPositive=64, 160, 43
+
+[Colors:Selection]
+BackgroundNormal=136, 57, 239
+BackgroundAlternate=136, 57, 239
+DecorationFocus=136, 57, 239
+DecorationHover=188, 192, 204
+ForegroundNormal=255, 255, 255
+ForegroundInactive=255, 255, 255
+ForegroundActive=255, 255, 255
+ForegroundLink=255, 255, 255
+ForegroundNegative=255, 255, 255
+ForegroundNeutral=255, 255, 255
+ForegroundPositive=255, 255, 255
+
+[General]
+Name=Catppuccin Latte

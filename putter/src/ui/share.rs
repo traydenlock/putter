@@ -409,7 +409,7 @@ impl Render for Viewer {
 fn show_shared(host: &str, cols: u16, rows: u16, client: QuicShareClient, bytes: async_channel::Receiver<Vec<u8>>) {
     let Some((settings, theme)) = read(|s| {
         let t = s.settings().terminal.clone();
-        let theme = rustconn_core::terminal_themes::TerminalTheme::resolve(&t.color_theme, super::is_dark());
+        let theme = super::schemes::terminal(&t.color_theme);
         (t, theme)
     }) else {
         return;

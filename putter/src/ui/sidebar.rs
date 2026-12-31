@@ -12,7 +12,7 @@ use rustconn_core::secret::lock_state::BackendLockState;
 use uuid::Uuid;
 
 use super::menus::{Item, menu_button};
-use super::style::{fade, has_icon, hex, icon, pal, protocol_icon, tip};
+use super::style::{R_CONTROL, fade, has_icon, hex, icon, pal, protocol_icon, tip};
 use super::{Area, Look, MainView, run_action};
 use crate::i18n::{i18n, i18n_f};
 use crate::sidebar::trash::{TrashKind, parse_trash_item_id, restore_target};
@@ -117,7 +117,7 @@ impl Render for DragRow {
         div()
             .px(px(10.))
             .py(px(5.))
-            .rounded(px(8.))
+            .rounded(R_CONTROL)
             .bg(p.popover)
             .border_1()
             .border_color(p.line)
@@ -808,6 +808,9 @@ impl MainView {
             .items_center()
             .h(px(47.))
             .px(px(6.))
+            .bg(p.header)
+            .border_b_1()
+            .border_color(p.line)
             .child(
                 super::flat_button("side-search", "search")
                     .when(sb.search_open.get(), |d| d.bg(p.button))
@@ -833,7 +836,7 @@ impl MainView {
                 .items_center()
                 .gap(px(4.))
                 .px(px(8.))
-                .pb(px(6.))
+                .py(px(6.))
                 .child(
                     div()
                         .flex()
@@ -843,7 +846,7 @@ impl MainView {
                         .gap(px(6.))
                         .h(px(34.))
                         .px(px(9.))
-                        .rounded(px(9.))
+                        .rounded(R_CONTROL)
                         .bg(p.button)
                         .child(icon("search", 16., p.dim))
                         .child(Input::new(&self.search).appearance(false).cleanable(true).w_full().px(px(0.))),
@@ -1100,9 +1103,12 @@ impl MainView {
             .pl(px(6. + r.depth as f32 * 18.))
             .pr(px(8.))
             .gap(px(7.))
-            .rounded(px(7.))
+            .rounded(R_CONTROL)
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
             .when(selected, |d| {
-                d.bg(if self.area == Area::Sidebar { fade(p.accent, 0.35) } else { fade(p.fg, 0.12) })
+                let own = self.area == Area::Sidebar;
+                d.bg(if own { p.tint(0.32) } else { p.button }).border_color(if own { p.accent } else { p.outline })
             })
             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
             .when(drop == Some(Drop::Into), |d| d.bg(fade(p.accent, 0.3)))
@@ -1139,7 +1145,7 @@ impl MainView {
                     div()
                         .flex_none()
                         .px(px(6.))
-                        .rounded(px(6.))
+                        .rounded(R_CONTROL)
                         .bg(fade(p.error, 0.2))
                         .text_color(p.error)
                         .text_size(px(11.))
@@ -1298,7 +1304,7 @@ impl MainView {
                     .gap(px(7.))
                     .h(px(30.))
                     .px(px(6.))
-                    .rounded(px(7.))
+                    .rounded(R_CONTROL)
                     .hover(|s| s.bg(p.hover))
                     .child(icon(if open { "chevron-down" } else { "chevron-right" }, 14., p.dim))
                     .child(if glyph.trim().is_empty() {
@@ -1344,7 +1350,7 @@ impl MainView {
                         .h(px(28.))
                         .pl(px(34.))
                         .pr(px(6.))
-                        .rounded(px(7.))
+                        .rounded(R_CONTROL)
                         .hover(|s| s.bg(p.hover))
                         .child(connection_icon(glyph, proto, 16., p.fg))
                         .child(div().flex_1().min_w_0().truncate().child(name.clone()))

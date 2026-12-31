@@ -1,9 +1,11 @@
-//! Colors, icons and small widgets with the look of the original (Adwaita).
+//! Colors, icons and small widgets with the look of Plasma's Breeze.
 use std::borrow::Cow;
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+use super::schemes::{self, Colors, mix};
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "assets/icons"]
@@ -34,7 +36,13 @@ pub struct Palette {
     pub card: Hsla,
     pub dialog: Hsla,
     pub popover: Hsla,
+    /// Between parts of the window.
     pub line: Hsla,
+    /// Around controls.
+    pub outline: Hsla,
+    /// The surface of a button.
+    pub raised: Hsla,
+    /// A quiet mark on any surface.
     pub button: Hsla,
     pub hover: Hsla,
     pub accent: Hsla,
@@ -48,92 +56,63 @@ pub struct Palette {
 pub fn hex(v: u32) -> Hsla {
     rgb(v).into()
 }
-fn alpha(v: u32, a: f32) -> Hsla {
-    let mut c: Hsla = rgb(v).into();
-    c.a = a;
-    c
-}
 pub fn fade(mut c: Hsla, a: f32) -> Hsla {
     c.a *= a;
     c
 }
 
 thread_local! {
-    static ACCENT: std::cell::Cell<u32> = const { std::cell::Cell::new(0x3584e4) };
+    static NOW: std::cell::Cell<Option<Palette>> = const { std::cell::Cell::new(None) };
 }
 
-/// Takes the accent color that the desktop uses.
-pub fn read_desktop_accent() {
-    let out = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "accent-color"])
-        .output();
-    let name = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().replace('\'', "")).unwrap_or_default();
-    ACCENT.set(match name.as_str() {
-        "teal" => 0x2190a4,
-        "green" => 0x3a944a,
-        "yellow" => 0xc88800,
-        "orange" => 0xed5b00,
-        "red" => 0xe62d42,
-        "pink" => 0xd56199,
-        "purple" => 0x9141ac,
-        "slate" => 0x6f8396,
-        _ => 0x3584e4,
-    });
-}
-
-pub fn pal() -> Palette {
-    let accent = ACCENT.get();
-    if crate::ui::is_dark() {
+impl Palette {
+    pub fn new(c: &Colors) -> Self {
+        let fg = hex(c.fg);
+        let t = |light: f32, dark: f32| fade(fg, if c.dark { dark } else { light });
         Palette {
-            dark: true,
-            fg: hex(0xffffff),
-            dim: alpha(0xffffff, 0.6),
-            window: hex(0x222226),
-            header: hex(0x2e2e32),
-            sidebar: hex(0x2e2e32),
-            view: hex(0x1d1d20),
-            card: alpha(0xffffff, 0.08),
-            dialog: hex(0x36363a),
-            popover: hex(0x36363a),
-            line: alpha(0xffffff, 0.12),
-            button: alpha(0xffffff, 0.1),
-            hover: alpha(0xffffff, 0.08),
-            accent: hex(accent),
-            accent_text: hex(accent).blend(alpha(0xffffff, 0.4)),
-            accent_fg: hex(0xffffff),
-            ok: hex(0x57e389),
-            warn: hex(0xffc252),
-            error: hex(0xff938c),
+            dark: c.dark,
+            fg,
+            dim: hex(c.dim),
+            window: hex(c.window),
+            header: hex(c.header),
+            sidebar: hex(c.window),
+            view: hex(c.view),
+            card: hex(c.view),
+            dialog: hex(c.window),
+            popover: hex(if c.dark { mix(c.window, c.fg, 0.03) } else { c.window }),
+            line: t(0.16, 0.14),
+            outline: t(0.26, 0.24),
+            raised: hex(c.button),
+            button: t(0.09, 0.1),
+            hover: fade(hex(c.accent), if c.dark { 0.18 } else { 0.16 }),
+            accent: hex(c.accent),
+            accent_text: hex(c.link),
+            accent_fg: hex(c.accent_fg),
+            ok: hex(c.ok),
+            warn: hex(c.warn),
+            error: hex(c.error),
         }
-    } else {
-        Palette {
-            dark: false,
-            fg: alpha(0x000006, 0.8),
-            dim: alpha(0x000006, 0.55),
-            window: hex(0xfafafb),
-            header: hex(0xffffff),
-            sidebar: hex(0xebebed),
-            view: hex(0xffffff),
-            card: hex(0xffffff),
-            dialog: hex(0xfafafb),
-            popover: hex(0xffffff),
-            line: alpha(0x000006, 0.12),
-            button: alpha(0x000006, 0.08),
-            hover: alpha(0x000006, 0.06),
-            accent: hex(accent),
-            accent_text: hex(accent).blend(alpha(0x000000, 0.2)),
-            accent_fg: hex(0xffffff),
-            ok: hex(0x1b8553),
-            warn: hex(0x905400),
-            error: hex(0xc30000),
-        }
+    }
+    /// A surface tinted with the accent color, as Breeze marks what is chosen.
+    pub fn tint(&self, part: f32) -> Hsla {
+        fade(self.accent, part)
     }
 }
 
-/// Gives the text fields of the component library the same colors.
+pub fn pal() -> Palette {
+    NOW.get().unwrap_or_else(|| {
+        let p = Palette::new(&schemes::update(super::color_scheme(), super::system_dark()));
+        NOW.set(Some(p));
+        p
+    })
+}
+
+/// Works the colors out again and gives them to the component library too.
 pub fn apply_theme(cx: &mut App) {
+    NOW.set(None);
     let p = pal();
     Theme::change(if p.dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
+    let font = interface_font(cx);
     let t = Theme::global_mut(cx);
     t.colors.background = p.window;
     t.colors.foreground = p.fg;
@@ -143,7 +122,20 @@ pub fn apply_theme(cx: &mut App) {
     t.colors.ring = p.accent;
     t.colors.selection = fade(p.accent, 0.4);
     t.font_size = px(14.);
+    if let Some(f) = font {
+        t.font_family = f.into();
+    }
 }
+/// Plasma's font, or Noto Sans, which Plasma uses unless told otherwise.
+fn interface_font(cx: &App) -> Option<String> {
+    let all = cx.text_system().all_font_names();
+    schemes::desktop_font().into_iter().chain(["Noto Sans".to_string()]).find(|f| all.contains(f))
+}
+
+/// Corner sizes: of controls, of cards and menus, of windows and dialogs.
+pub const R_CONTROL: Pixels = px(5.);
+pub const R_CARD: Pixels = px(7.);
+pub const R_DIALOG: Pixels = px(9.);
 
 /// Lucide's name for a GNOME symbolic icon.
 fn lucide(name: &str) -> &str {
@@ -274,10 +266,11 @@ pub fn card() -> Div {
         .flex()
         .flex_col()
         .w_full()
-        .rounded(px(12.))
+        .rounded(R_CARD)
         .bg(p.card)
         .overflow_hidden()
-        .when(!p.dark, |d| d.border_1().border_color(p.line))
+        .border_1()
+        .border_color(p.line)
 }
 
 /// The knob of an on/off setting.
@@ -287,13 +280,23 @@ pub fn switch_view(on: bool) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .w(px(46.))
-        .h(px(26.))
-        .p(px(3.))
+        .w(px(38.))
+        .h(px(20.))
         .rounded_full()
-        .bg(if on { p.accent } else { fade(p.fg, 0.2) })
+        .border_1()
+        .border_color(if on { p.accent } else { p.outline })
+        .bg(if on { p.tint(0.45) } else { p.button })
         .when(on, |d| d.justify_end())
-        .child(div().size(px(20.)).rounded_full().bg(hex(0xffffff)).shadow_sm())
+        .child(
+            div()
+                .size(px(20.))
+                .mx(px(-1.))
+                .rounded_full()
+                .bg(p.raised)
+                .border_1()
+                .border_color(if on { p.accent } else { p.outline })
+                .shadow_sm(),
+        )
 }
 
 pub fn check_view(on: bool) -> Div {
@@ -303,10 +306,12 @@ pub fn check_view(on: bool) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(20.))
-        .rounded(px(6.))
-        .bg(if on { p.accent } else { fade(p.fg, 0.12) })
-        .when(on, |d| d.child(icon("check", 14., p.accent_fg)))
+        .size(px(18.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if on { p.accent } else { p.outline })
+        .bg(if on { p.tint(0.35) } else { p.raised })
+        .when(on, |d| d.child(icon("check", 13., p.fg)))
 }
 
 pub fn dot(color: Hsla) -> Div {
@@ -325,9 +330,12 @@ impl Render for Tip {
                 .px(px(10.))
                 .py(px(6.))
                 .max_w(px(420.))
-                .rounded(px(9.))
-                .bg(gpui_kit::black().opacity(0.85))
-                .text_color(gpui_kit::white())
+                .rounded(R_CONTROL)
+                .bg(pal().popover)
+                .border_1()
+                .border_color(pal().outline)
+                .shadow_md()
+                .text_color(pal().fg)
                 .text_size(px(13.))
                 .child(self.0.clone()),
         )

@@ -23,6 +23,7 @@ pub mod dialogs;
 pub mod form;
 pub mod menus;
 pub mod remote;
+pub mod schemes;
 pub mod share;
 pub mod sidebar;
 pub mod style;
@@ -32,7 +33,7 @@ pub mod tftp;
 use form::{Dialog, Drawn, Form, Mem, text_button};
 use menus::{Item, OpenMenu, menu_button};
 use remote::Remote;
-use style::{fade, icon, pal, tip};
+use style::{R_CONTROL, R_DIALOG, fade, icon, pal, tip};
 
 type Task = Box<dyn FnOnce(&mut MainView, &mut Window, &mut Context<MainView>)>;
 
@@ -107,12 +108,21 @@ pub fn scale_percent() -> u16 {
     (SCALE.get() * 100.0).round() as u16
 }
 pub fn is_dark() -> bool {
-    use rustconn_core::config::ColorScheme as C;
-    match SCHEME.get() {
-        C::System => SYSTEM_DARK.get(),
-        C::Light => false,
-        C::Dark => true,
-    }
+    pal().dark
+}
+fn color_scheme() -> rustconn_core::config::ColorScheme {
+    SCHEME.get()
+}
+/// The scheme of the theme that follows the desktop.
+pub fn desktop_scheme() -> schemes::Scheme {
+    schemes::desktop_scheme(color_scheme(), system_dark())
+}
+fn system_dark() -> bool {
+    SYSTEM_DARK.get()
+}
+/// Draws everything in the chosen theme.
+pub fn apply_interface_theme() {
+    post(|v, _, cx| v.recolor(cx));
 }
 pub fn copy_text(text: String) {
     post(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
@@ -245,10 +255,7 @@ pub fn hide_window() {
 }
 pub fn apply_color_scheme(c: rustconn_core::config::ColorScheme) {
     SCHEME.set(c);
-    post(|v, _, cx| {
-        style::apply_theme(cx);
-        v.recolor_terminals();
-    });
+    apply_interface_theme();
 }
 pub fn save_geometry(w: &Rc<MainWindow>) {
     let Some((size, max)) = LAST_SIZE.get() else { return };
@@ -350,7 +357,7 @@ pub fn flat_button_colored(id: impl Into<ElementId>, name: &str, color: Hsla) ->
         .items_center()
         .justify_center()
         .size(px(34.))
-        .rounded(px(9.))
+        .rounded(R_CONTROL)
         .cursor_pointer()
         .hover(move |s| s.bg(p.hover))
         .child(icon(name, 16., color))
@@ -631,6 +638,9 @@ impl MainView {
             cx.observe_window_activation(window, |v, window, cx| {
                 ACTIVE.set(window.is_window_active());
                 if window.is_window_active() {
+                    if schemes::read_desktop() {
+                        v.recolor(cx);
+                    }
                     v.offer_clipboard(cx);
                 } else {
                     v.release_input();
@@ -642,9 +652,8 @@ impl MainView {
                     window.appearance(),
                     WindowAppearance::Dark | WindowAppearance::VibrantDark
                 ));
-                style::apply_theme(cx);
-                v.recolor_terminals();
-                cx.notify();
+                schemes::read_desktop();
+                v.recolor(cx);
             }),
         ];
         // Keeps the cursor blinking and the clocks running.
@@ -720,6 +729,11 @@ impl MainView {
     pub fn set_sidebar_width(&mut self, width: f32) {
         self.side_width = width;
         SIDE_WIDTH.set(width);
+    }
+    fn recolor(&self, cx: &mut Context<Self>) {
+        style::apply_theme(cx);
+        self.recolor_terminals();
+        cx.notify();
     }
     fn recolor_terminals(&self) {
         let Some(w) = &self.win else { return };
@@ -1096,8 +1110,25 @@ impl MainView {
             return None;
         }
         let full = window.is_fullscreen();
+        let p = pal();
         let b = |id: &'static str, name: &str, hint: &str| {
-            round_button(id, name)
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(22.))
+                .rounded_full()
+                .cursor_pointer()
+                .map(|d| {
+                    // Breeze fills the close button only.
+                    if name == "x" {
+                        d.bg(p.fg).hover(|s| s.bg(p.error)).child(icon(name, 14., p.header))
+                    } else {
+                        d.hover(|s| s.bg(p.button)).child(icon(name, 16., p.fg))
+                    }
+                })
                 .tooltip(tip(i18n(hint)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
@@ -1106,14 +1137,18 @@ impl MainView {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(6.))
                 .pl(px(8.))
                 .pr(px(6.))
-                .child(b("w-min", "minus", "Minimize").on_click(|_, w, _| w.minimize_window()))
+                .child(b("w-min", "chevron-down", "Minimize").on_click(|_, w, _| w.minimize_window()))
                 .child(if full {
                     b("w-max", "minimize-2", "Leave Fullscreen").on_click(|_, w, _| w.toggle_fullscreen())
                 } else {
-                    b("w-max", "square", if window.is_maximized() { "Restore" } else { "Maximize" })
+                    b(
+                        "w-max",
+                        if window.is_maximized() { "diamond" } else { "chevron-up" },
+                        if window.is_maximized() { "Restore" } else { "Maximize" },
+                    )
                         .on_click(|_, w, _| w.zoom_window())
                 })
                 .child(b("w-close", "x", "Close").on_click(|_, _, _| run_action("close-window")))
@@ -1184,6 +1219,7 @@ impl MainView {
             Item::sep(),
             a("Fullscreen", "toggle-fullscreen"),
             a("Compact Interface", "toggle-compact").check(compact),
+            a("Themes…", "choose-theme"),
             a("Keyboard Passthrough", "toggle-passthrough").check(PASS.get()),
             a("Keyboard Shortcuts", "app.shortcuts"),
             a("Help", "app.help"),
@@ -1295,13 +1331,14 @@ impl MainView {
                     .gap(px(7.))
                     .h(px(34.))
                     .px(px(12.))
-                    .rounded(px(9.))
-                    .bg(p.accent)
-                    .text_color(p.accent_fg)
-                    .font_weight(FontWeight::BOLD)
+                    .rounded(R_CONTROL)
+                    .bg(p.tint(0.35))
+                    .border_1()
+                    .border_color(p.accent)
+                    .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .child(icon("square-terminal", 16., p.accent_fg))
+                    .hover(|s| s.bg(p.tint(0.5)))
+                    .child(icon("square-terminal", 16., p.fg))
                     .when(window.viewport_size().width > px(760.), |d| d.child(i18n("Shell")))
                     .tooltip(tip(with_accel("Local Shell", "local-shell")))
                     .on_click(|_, _, _| run_action("local-shell")),
@@ -1366,6 +1403,8 @@ impl MainView {
             .h(px(47.))
             .px(px(6.))
             .bg(p.header)
+            .border_b_1()
+            .border_color(p.line)
             .child(left)
             .child(middle)
             .child(right)
@@ -1447,7 +1486,7 @@ impl MainView {
                             .flex()
                             .items_center()
                             .px(px(8.))
-                            .rounded(px(9.))
+                            .rounded(R_CONTROL)
                             .bg(p.button)
                             .child(
                                 gpui_kit::component::input::Input::new(&field)
@@ -1496,7 +1535,7 @@ impl MainView {
                     .pl(px(16.))
                     .pr(px(8.))
                     .py(px(7.))
-                    .rounded(px(18.))
+                    .rounded(R_DIALOG)
                     .bg(p.popover)
                     .border_1()
                     .border_color(p.line)
@@ -1877,7 +1916,7 @@ impl MainView {
                             .left(px(8.))
                             .px(px(8.))
                             .py(px(3.))
-                            .rounded(px(6.))
+                            .rounded(R_CONTROL)
                             .bg(p.popover)
                             .child(marked),
                     )

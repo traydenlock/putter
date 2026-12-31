@@ -13,7 +13,7 @@ use super::center::{Press, remote_of, session_view};
 use super::form::text_button;
 use super::remote::Remote;
 use super::sidebar::connection_icon;
-use super::style::{fade, icon, pal, tip};
+use super::style::{R_CARD, R_CONTROL, R_DIALOG, fade, icon, pal, tip};
 use super::{Look, drag_area, flat_button, post, resize_edges, round_button, run_action, term, with_accel};
 use crate::glib;
 use crate::i18n::{i18n, i18n_f};
@@ -731,7 +731,7 @@ impl SessionWindow {
                     .id(("item", i))
                     .px(px(10.))
                     .py(px(6.))
-                    .rounded(px(7.))
+                    .rounded(R_CONTROL)
                     .hover(|s| s.bg(p.hover))
                     .child(label.clone())
                     .on_click(cx.listener(move |v, _, window, cx| {
@@ -761,7 +761,7 @@ impl SessionWindow {
                         .top(at.y)
                         .w(px(246.))
                         .p(px(6.))
-                        .rounded(px(12.))
+                        .rounded(R_CARD)
                         .bg(p.card)
                         .border_1()
                         .border_color(p.line)
@@ -793,7 +793,7 @@ impl SessionWindow {
                         .gap(px(14.))
                         .w(px(340.))
                         .p(px(20.))
-                        .rounded(px(15.))
+                        .rounded(R_DIALOG)
                         .bg(p.card)
                         .shadow_xl()
                         .child(
@@ -860,7 +860,7 @@ impl SessionWindow {
                         .gap(px(8.))
                         .h(px(34.))
                         .px(px(10.))
-                        .rounded(px(9.))
+                        .rounded(R_CONTROL)
                         .bg(p.button)
                         .child(icon("search", 16., p.dim))
                         .child(div().truncate().when(f.query.is_empty(), |d| d.text_color(p.dim)).child(shown)),
@@ -909,14 +909,14 @@ impl SessionWindow {
                 .min_w(px(110.))
                 .max_w(px(260.))
                 .px(px(10.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .when(on, |d| d.bg(p.button))
                 .when(!on, |d| d.text_color(p.dim).hover(|s| s.bg(p.hover)))
                 .children(self.face(id))
                 .child(
                     div()
                         .id(("tab-x", i))
-                        .rounded(px(6.))
+                        .rounded(R_CONTROL)
                         .p(px(3.))
                         .hover(|s| s.bg(p.hover))
                         .when(!on, |d| d.invisible().group_hover("tab", |s| s.visible()))
@@ -1141,7 +1141,7 @@ impl Render for SessionWindow {
                 .gap(px(5.))
                 .h(px(34.))
                 .px(px(10.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .when(on, |d| d.bg(p.button))
                 .hover(|s| s.bg(p.hover))
                 .child(icon(name, 16., p.fg))
@@ -1265,7 +1265,7 @@ impl Render for SessionWindow {
             .child(framed)
             .children(self.note.as_ref().map(|n| {
                 div().absolute().bottom(px(20.)).left_0().right_0().flex().justify_center().child(
-                    div().px(px(16.)).py(px(9.)).rounded(px(12.)).bg(p.card).shadow_lg().child(n.0.clone()),
+                    div().px(px(16.)).py(px(9.)).rounded(R_CARD).bg(p.card).shadow_lg().child(n.0.clone()),
                 )
             }))
             .children(menu)

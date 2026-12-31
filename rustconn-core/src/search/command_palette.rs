@@ -177,6 +177,12 @@ pub fn builtin_commands() -> Vec<PaletteItem> {
             .with_icon("preferences-system-symbolic")
             .with_priority(50),
         PaletteItem::new(
+            "Interface Theme",
+            CommandPaletteAction::GtkAction("win.choose-theme".into()),
+        )
+        .with_icon("palette")
+        .with_priority(45),
+        PaletteItem::new(
             "Toggle Fullscreen",
             CommandPaletteAction::GtkAction("win.toggle-fullscreen".into()),
         )
@@ -289,6 +295,7 @@ mod tests {
         "win.stop-sharing",
         "win.stop-record-script",
         "win.pick-terminal-theme",
+        "win.choose-theme",
     ];
 
     #[test]

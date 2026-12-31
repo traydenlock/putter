@@ -11,7 +11,7 @@ use super::form::text_button;
 use super::menus::Item;
 use super::remote::Remote;
 use super::sidebar::{connection_icon, copy_items, item_icon};
-use super::style::{fade, hex, icon, pal, tip};
+use super::style::{R_CARD, R_CONTROL, fade, hex, icon, pal, tip};
 use super::{Area, Look, MainView, flat_button, run_action, term, with_accel};
 use crate::i18n::{i18n, i18n_f};
 use crate::split_view::{Node, PaneId};
@@ -36,7 +36,7 @@ impl Render for DragTab {
         div()
             .px(px(12.))
             .py(px(6.))
-            .rounded(px(8.))
+            .rounded(R_CONTROL)
             .bg(p.popover)
             .text_color(p.fg)
             .text_size(px(14.))
@@ -136,7 +136,7 @@ fn terminal_page(w: &Rc<MainWindow>, id: Uuid, t: &Terminal, focused: bool, on_p
                                 .gap(px(12.))
                                 .px(px(20.))
                                 .py(px(14.))
-                                .rounded(px(12.))
+                                .rounded(R_CARD)
                                 .bg(p.popover)
                                 .shadow_lg()
                                 .child(spinner(18.))
@@ -408,7 +408,7 @@ fn remote_page(w: &Rc<MainWindow>, id: Uuid, r: &Remote, on_press: Press) -> Any
             .items_center()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(10.))
+            .rounded(R_CARD)
             .bg(fade(p.popover, 0.96))
             .border_1()
             .border_color(p.line)
@@ -531,7 +531,7 @@ fn remote_page(w: &Rc<MainWindow>, id: Uuid, r: &Remote, on_press: Press) -> Any
                         .gap(px(12.))
                         .px(px(20.))
                         .py(px(14.))
-                        .rounded(px(12.))
+                        .rounded(R_CARD)
                         .bg(p.popover)
                         .child(spinner(18.))
                         .child(i18n_f("Connecting to {}…", &[&host])),
@@ -636,12 +636,19 @@ impl MainView {
                 .flex()
                 .items_center()
                 .gap(px(7.))
-                .h(px(34.))
+                .h(px(36.))
                 .px(px(10.))
-                .rounded(px(9.))
+                .rounded_t(R_CONTROL)
+                .border_1()
+                .border_b_0()
+                .border_color(gpui_kit::transparent_black())
                 .when(f.pinned, |d| d.flex_none())
                 .when(!f.pinned, |d| d.flex_1().min_w(px(110.)).max_w(px(260.)))
-                .when(on, |d| d.bg(p.button))
+                .when(on, |d| {
+                    d.bg(p.view).border_color(p.line).child(
+                        div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).h(px(3.)).rounded_t(R_CONTROL).bg(p.accent),
+                    )
+                })
                 .when(!on, |d| d.hover(|s| s.bg(p.hover)))
                 .when_some(f.color, |d, c| d.child(super::style::dot(hex(c))))
                 .when(f.ended, |d| d.child(icon("circle-x", 14., p.error)))
@@ -672,7 +679,7 @@ impl MainView {
                             .items_center()
                             .justify_center()
                             .size(px(20.))
-                            .rounded(px(6.))
+                            .rounded(R_CONTROL)
                             .hover(|s| s.bg(p.hover))
                             .when(!on, |d| d.invisible().group_hover("tab", |s| s.visible()))
                             .child(icon("x", 13., p.fg))
@@ -720,8 +727,9 @@ impl MainView {
             .flex()
             .flex_1()
             .min_w_0()
-            .items_center()
-            .gap(px(3.))
+            .h_full()
+            .items_end()
+            .gap(px(2.))
             .overflow_x_scroll()
             .children(strip)
             .into_any_element()
@@ -1417,7 +1425,7 @@ impl MainView {
                         div()
                             .px(px(7.))
                             .py(px(1.))
-                            .rounded(px(6.))
+                            .rounded(R_CONTROL)
                             .bg(p.button)
                             .text_size(px(12.))
                             .child(a),
@@ -1433,7 +1441,7 @@ impl MainView {
                 .min_h(px(28.))
                 .child(div().flex_1().child(i18n(t)))
                 .child(
-                    div().px(px(7.)).py(px(1.)).rounded(px(6.)).bg(p.button).text_size(px(12.)).child(a),
+                    div().px(px(7.)).py(px(1.)).rounded(R_CONTROL).bg(p.button).text_size(px(12.)).child(a),
                 )
         };
         let split = format!(
@@ -1524,7 +1532,7 @@ impl MainView {
                                                 div()
                                                     .px(px(7.))
                                                     .py(px(1.))
-                                                    .rounded(px(6.))
+                                                    .rounded(R_CONTROL)
                                                     .bg(p.button)
                                                     .text_size(px(12.))
                                                     .child(split),
@@ -1625,7 +1633,7 @@ impl MainView {
                         div()
                             .relative()
                             .h(px(170.))
-                            .rounded(px(12.))
+                            .rounded(R_CARD)
                             .overflow_hidden()
                             .bg(p.view)
                             .border_2()
@@ -1685,7 +1693,7 @@ impl MainView {
                             .w(px(320.))
                             .h(px(34.))
                             .px(px(10.))
-                            .rounded(px(9.))
+                            .rounded(R_CONTROL)
                             .bg(p.button)
                             .child(icon("search", 16., p.dim))
                             .child(if self.overview_filter.is_empty() {

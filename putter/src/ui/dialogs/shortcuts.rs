@@ -6,7 +6,7 @@ use rustconn_core::config::keybindings::{KeybindingCategory, default_keybindings
 use super::read;
 use crate::i18n::i18n;
 use crate::ui::form::{Dialog, Form};
-use crate::ui::style::pal;
+use crate::ui::style::{R_CONTROL, pal};
 
 struct Entry {
     keys: Vec<String>,
@@ -44,7 +44,7 @@ impl Dialog for Shortcuts {
                         div()
                             .px(px(7.))
                             .py(px(1.))
-                            .rounded(px(6.))
+                            .rounded(R_CONTROL)
                             .bg(p.button)
                             .border_b_2()
                             .border_color(p.line)

@@ -415,7 +415,7 @@ impl TerminalNotebook {
         apply_global_flags(settings);
         self.keep_history_on_reconnect.set(settings.keep_history_on_reconnect);
         self.session_themes.borrow_mut().clear();
-        let base = TerminalTheme::resolve(&settings.color_theme, crate::ui::is_dark());
+        let base = crate::ui::schemes::terminal(&settings.color_theme);
         for (id, t) in self.terminals() {
             let over = self.get_session_info(id).and_then(|i| theme_override(i.connection_id));
             t.apply_settings(settings, themed(&base, over.as_ref()));
@@ -423,7 +423,7 @@ impl TerminalNotebook {
     }
     pub fn set_session_theme(&self, id: Uuid, name: &str) {
         if let Some(t) = self.get_terminal(id) {
-            *t.0.theme.borrow_mut() = TerminalTheme::resolve(name, crate::ui::is_dark());
+            *t.0.theme.borrow_mut() = crate::ui::schemes::terminal(name);
             self.session_themes.borrow_mut().insert(id, name.to_string());
             crate::ui::refresh();
         }

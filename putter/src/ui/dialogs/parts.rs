@@ -615,7 +615,7 @@ fn theme_preview(f: &mut Form, t: &ConnectionThemeOverride) {
                     .gap(px(3.))
                     .px(px(12.))
                     .py(px(5.))
-                    .rounded(px(6.))
+                    .rounded(crate::ui::style::R_CONTROL)
                     .bg(bg)
                     .text_color(fg)
                     .font_family("DejaVu Sans Mono")

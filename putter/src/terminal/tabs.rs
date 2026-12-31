@@ -377,7 +377,7 @@ impl TerminalNotebook {
         apply_global_flags(settings);
         self.keep_history_on_reconnect.set(settings.keep_history_on_reconnect);
         let id = Uuid::new_v4();
-        let base = TerminalTheme::resolve(&settings.color_theme, crate::ui::is_dark());
+        let base = crate::ui::schemes::terminal(&settings.color_theme);
         let terminal = Terminal::new(settings, themed(&base, theme_override));
         self.arm_automation(id, &terminal, automation, variables, None);
         self.terminals.borrow_mut().insert(id, terminal.clone());

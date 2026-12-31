@@ -1,7 +1,7 @@
 # Putter: GPUI connection manager based on RustConn
 pkgname=putter
 pkgver=0.31.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Manage SSH, RDP, VNC, Telnet, serial and other remote connections (GPUI interface, based on RustConn)'
 arch=('x86_64')
 url='https://github.com/totoshko88/RustConn'
@@ -63,7 +63,7 @@ package() {
     install -d "$pkgdir/usr/share/locale/$lang/LC_MESSAGES"
     msgfmt -o "$pkgdir/usr/share/locale/$lang/LC_MESSAGES/putter.mo" "$po"
   done
-  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICE $d/LICENSE-LUCIDE
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICE $d/LICENSE-LUCIDE $d/LICENSE-COLOR-SCHEMES
   install -Dm644 putter/assets/fontawesome/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-FONTAWESOME"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

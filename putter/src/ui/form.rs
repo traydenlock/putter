@@ -12,9 +12,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rustconn_core::terminal_themes::TerminalTheme;
 
 use super::menus::Item;
-use super::style::{card, check_view, fade, icon, pal, switch_view, tip};
+use super::style::{Palette, R_CARD, R_CONTROL, R_DIALOG, card, check_view, fade, icon, pal, switch_view, tip};
 use super::{Look, MainView};
 use crate::i18n::i18n;
 
@@ -154,6 +155,114 @@ impl Row {
         Self { icon: icon.into(), title: title.into(), subtitle: subtitle.into(), ..Self::default() }
     }
 }
+/// What a theme looks like.
+pub enum Preview {
+    Interface(Palette),
+    Terminal(TerminalTheme),
+}
+/// A theme in a chooser.
+pub struct Swatch {
+    pub title: String,
+    pub preview: Preview,
+}
+impl Preview {
+    fn draw(&self) -> Div {
+        let bar = |w: f32, c: Hsla| div().w(px(w)).h(px(5.)).rounded_full().bg(c);
+        match self {
+            Self::Interface(p) => div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .bg(p.window)
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .h(px(16.))
+                        .px(px(7.))
+                        .bg(p.header)
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(bar(34., p.dim))
+                        .child(div().size(px(7.)).rounded_full().bg(p.fg)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .w(px(58.))
+                                .p(px(6.))
+                                .border_r_1()
+                                .border_color(p.line)
+                                .child(bar(34., p.fg))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .h(px(13.))
+                                        .mx(px(-3.))
+                                        .px(px(3.))
+                                        .rounded(px(3.))
+                                        .border_1()
+                                        .border_color(p.accent)
+                                        .bg(p.tint(0.32))
+                                        .child(bar(30., p.fg)),
+                                )
+                                .child(bar(38., p.dim)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .gap(px(6.))
+                                .p(px(7.))
+                                .bg(p.view)
+                                .child(bar(72., p.fg))
+                                .child(bar(50., p.dim))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap(px(5.))
+                                        .children([p.accent, p.ok, p.warn, p.error].map(|c| div().size(px(9.)).rounded_full().bg(c))),
+                                ),
+                        ),
+                ),
+            Self::Terminal(t) => {
+                let c = |c: &rustconn_core::terminal_themes::Color| Hsla::from(Rgba { r: c.r, g: c.g, b: c.b, a: 1. });
+                let part = |text: &'static str, i: usize| div().text_color(c(&t.palette[i])).child(text);
+                let dots = |from: usize| {
+                    div().flex().children(t.palette[from..from + 8].iter().map(|x| div().w(px(16.)).h(px(8.)).bg(c(x))))
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .p(px(8.))
+                    .gap(px(2.))
+                    .bg(c(&t.background))
+                    .text_color(c(&t.foreground))
+                    .font_family(super::mono())
+                    .text_size(px(11.))
+                    .line_height(px(15.))
+                    .child(div().flex().child(part("user@host", 2)).child(":").child(part("~/src", 4)).child("$ ls"))
+                    .child(div().flex().gap(px(8.)).child(part("bin", 12)).child("notes").child(part("error", 1)))
+                    .child(div().flex_1())
+                    .child(dots(0))
+                    .child(dots(8))
+            }
+        }
+    }
+}
+
 /// What happened in such a list.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct ListHit {
@@ -277,8 +386,10 @@ impl<'a, 'b> Form<'a, 'b> {
                 .flex_col()
                 .w(px(w.min(480.)))
                 .max_h(relative(0.92))
-                .rounded(px(15.))
+                .rounded(R_DIALOG)
                 .bg(p.dialog)
+                .border_1()
+                .border_color(p.outline)
                 .shadow_xl()
                 .child(
                     div()
@@ -329,8 +440,10 @@ impl<'a, 'b> Form<'a, 'b> {
             .when(h > 0., |d| d.h(px(h)))
             .max_w(relative(0.96))
             .max_h(relative(0.94))
-            .rounded(px(15.))
+            .rounded(R_DIALOG)
             .bg(p.dialog)
+            .border_1()
+            .border_color(p.outline)
             .overflow_hidden()
             .shadow_xl()
             .when(!bare, |d| d.child(div()
@@ -555,10 +668,12 @@ impl<'a, 'b> Form<'a, 'b> {
                 .gap(px(3.))
                 .px(px(14.))
                 .py(px(5.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.button))
-                .hover(|s| s.bg(p.hover))
+                .border_1()
+                .border_color(if on { p.accent } else { gpui_kit::transparent_black() })
+                .when(on, |d| d.bg(p.tint(0.32)))
+                .when(!on, |d| d.hover(|s| s.bg(p.hover)))
                 .child(icon(name, 16., p.fg))
                 .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(i18n(label)))
                 .on_click(self.on_click(id));
@@ -638,6 +753,60 @@ impl<'a, 'b> Form<'a, 'b> {
         self.add(e);
         self.clicked(id)
     }
+    /// Previews of themes, side by side in rows. Gives the pressed one.
+    pub fn swatches(&mut self, key: impl Hash, selected: Option<usize>, all: &[Swatch]) -> Option<usize> {
+        let id = self.id(("swatches", key));
+        let mut hit = None;
+        while let Some(e) = self.event(id) {
+            if let Ev::Pick(n) = e {
+                hit = Some(n);
+            }
+        }
+        let p = pal();
+        let tiles = all.iter().enumerate().map(|(i, s)| {
+            let on = selected == Some(i);
+            let inbox = self.mem.inbox.clone();
+            div()
+                .id(("swatch", id.wrapping_add(i as u64)))
+                .flex()
+                .flex_col()
+                .w(px(192.))
+                .p(px(5.))
+                .gap(px(5.))
+                .rounded(R_CARD)
+                .border_1()
+                .border_color(if on { p.accent } else { gpui_kit::transparent_black() })
+                .when(on, |d| d.bg(p.tint(0.32)))
+                .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .h(px(84.))
+                        .rounded(R_CONTROL)
+                        .border_1()
+                        .border_color(p.outline)
+                        .overflow_hidden()
+                        .child(s.preview.draw()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(5.))
+                        .text_size(px(13.))
+                        .when(on, |d| d.child(icon("check", 13., p.fg)))
+                        .child(div().truncate().child(s.title.clone())),
+                )
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    inbox.push(id, Ev::Pick(i));
+                })
+        });
+        let row = div().flex().flex_wrap().w_full().gap(px(8.)).children(tiles.collect::<Vec<_>>());
+        self.add(row);
+        hit
+    }
     /// What each closure adds, side by side in columns of the same width.
     pub fn columns<R>(&mut self, count: usize, mut f: impl FnMut(&mut Self, usize) -> R) -> Vec<R> {
         let mut row = div().flex().w_full().gap(px(10.));
@@ -666,7 +835,7 @@ impl<'a, 'b> Form<'a, 'b> {
                 .max_h(px(height))
                 .overflow_scroll()
                 .p(px(10.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .bg(p.view)
                 .font_family(super::mono())
                 .text_size(px(12.5))
@@ -907,7 +1076,7 @@ impl<'a, 'b> Form<'a, 'b> {
                 div()
                     .flex_none()
                     .px(px(7.))
-                    .rounded(px(7.))
+                    .rounded(R_CONTROL)
                     .bg(fade(p.accent, 0.25))
                     .text_size(px(12.))
                     .child(m.clone())
@@ -973,10 +1142,10 @@ impl<'a, 'b> Form<'a, 'b> {
                 .px(px(10.))
                 .py(px(6.))
                 .min_h(px(36.))
-                .rounded(px(8.))
+                .rounded(R_CONTROL)
                 .cursor_pointer()
                 .hover(|d| d.bg(p.hover))
-                .when(selected == Some(i), |d| d.bg(p.button))
+                .when(selected == Some(i), |d| d.bg(p.tint(0.32)))
                 .on_click(move |e: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     let twice = e.click_count() == 2;
@@ -998,7 +1167,7 @@ impl<'a, 'b> Form<'a, 'b> {
                     div()
                         .flex_none()
                         .px(px(7.))
-                        .rounded(px(7.))
+                        .rounded(R_CONTROL)
                         .bg(fade(p.accent, 0.25))
                         .text_size(px(12.))
                         .child(m.clone())
@@ -1087,7 +1256,7 @@ impl<'a, 'b> Form<'a, 'b> {
                 .min_h_0()
                 .w_full()
                 .p(px(8.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .bg(p.view)
                 .font_family(super::mono())
                 .text_size(px(12.5))
@@ -1419,7 +1588,7 @@ impl<'a, 'b> Form<'a, 'b> {
                 .h(px(36.))
                 .px(px(10.))
                 .gap(px(8.))
-                .rounded(px(9.))
+                .rounded(R_CONTROL)
                 .bg(p.button)
                 .child(icon("search", 16., p.dim))
                 .child(Input::new(&state).appearance(false).cleanable(true).w_full().px(px(0.))),
@@ -1476,7 +1645,7 @@ impl<'a, 'b> Form<'a, 'b> {
                     div()
                         .font_family(super::mono())
                         .text_size(px(13.))
-                        .rounded(px(8.))
+                        .rounded(R_CONTROL)
                         .bg(p.view)
                         .when(fill, |d| d.flex_1().min_h_0())
                         .child(if fill {
@@ -1644,7 +1813,7 @@ impl<'a, 'b> Form<'a, 'b> {
             .child(
                 div()
                     .size(px(26.))
-                    .rounded(px(6.))
+                    .rounded(R_CONTROL)
                     .border_1()
                     .border_color(p.line)
                     .when_some(swatch, |d, c| d.bg(c)),
@@ -1690,11 +1859,12 @@ fn file_id(key: &str) -> u64 {
 
 pub fn text_button(id: u64, label: &str, look: Look, on: bool) -> Stateful<Div> {
     let p = pal();
-    let (bg, fg) = match look {
-        Look::Default => (p.button, p.fg),
-        Look::Suggested => (p.accent, p.accent_fg),
-        Look::Destructive => (fade(p.error, 0.25), p.error),
+    let (bg, edge) = match look {
+        Look::Default => (p.raised, p.outline),
+        Look::Suggested => (p.tint(0.35), p.accent),
+        Look::Destructive => (fade(p.error, 0.22), p.error),
     };
+    let edge_hover = if look == Look::Default { p.accent } else { p.fg };
     div()
         .id(("button", id))
         .flex()
@@ -1703,12 +1873,14 @@ pub fn text_button(id: u64, label: &str, look: Look, on: bool) -> Stateful<Div> 
         .justify_center()
         .h(px(34.))
         .px(px(14.))
-        .rounded(px(9.))
+        .rounded(R_CONTROL)
         .bg(bg)
-        .text_color(fg)
-        .font_weight(FontWeight::BOLD)
+        .border_1()
+        .border_color(edge)
+        .text_color(p.fg)
+        .font_weight(FontWeight::MEDIUM)
         .child(label.to_string())
-        .when(on, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
+        .when(on, |d| d.cursor_pointer().hover(move |s| s.border_color(edge_hover)))
         .when(!on, |d| d.opacity(0.5))
 }
 

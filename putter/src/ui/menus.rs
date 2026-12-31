@@ -4,7 +4,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::style::{icon, pal, tip};
+use super::style::{R_CARD, R_CONTROL, icon, pal, tip};
 use super::{MainView, run_action};
 use crate::i18n::i18n;
 
@@ -204,7 +204,7 @@ impl MainView {
         let shown = m.shown();
         let any_check = shown.iter().any(|(_, i)| i.checked.is_some());
         let rows = shown.into_iter().map(|(i, it)| match &it.kind {
-            Kind::Sep => div().h(px(1.)).my(px(5.)).mx(px(4.)).flex_none().bg(p.line).into_any_element(),
+            Kind::Sep => div().h(px(1.)).my(px(4.)).mx(px(4.)).flex_none().bg(p.line).into_any_element(),
             Kind::Head => div()
                 .px(px(12.))
                 .py(px(6.))
@@ -219,9 +219,9 @@ impl MainView {
                 .flex_none()
                 .items_center()
                 .gap(px(8.))
-                .min_h(px(32.))
+                .min_h(px(30.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(R_CONTROL)
                 .when(m.cursor == Some(i), |d| d.bg(p.hover))
                 .when(it.enabled, |d| d.hover(|s| s.bg(p.hover)).cursor_pointer())
                 .when(!it.enabled, |d| d.opacity(0.45))
@@ -248,12 +248,12 @@ impl MainView {
             .flex()
             .flex_col()
             .w(px(m.width.max(280.).max(wanted)))
-            .rounded(px(12.))
+            .rounded(R_CARD)
             .bg(p.popover)
             .border_1()
-            .border_color(p.line)
+            .border_color(p.outline)
             .shadow_lg()
-            .p(px(6.))
+            .p(px(4.))
             .when_some(title, |d, t| {
                 d.child(
                     div()
@@ -263,7 +263,7 @@ impl MainView {
                         .gap(px(6.))
                         .h(px(32.))
                         .px(px(8.))
-                        .rounded(px(8.))
+                        .rounded(R_CONTROL)
                         .hover(|s| s.bg(p.hover))
                         .cursor_pointer()
                         .child(icon("chevron-left", 14., p.fg))
@@ -276,7 +276,7 @@ impl MainView {
                             cx.notify();
                         })),
                 )
-                .child(div().h(px(1.)).my(px(5.)).flex_none().bg(p.line))
+                .child(div().h(px(1.)).my(px(4.)).flex_none().bg(p.line))
             })
             .when(!m.filter.is_empty(), |d| {
                 d.child(

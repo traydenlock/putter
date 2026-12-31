@@ -172,7 +172,9 @@ fn main() {
     let _guard = runtime.enter();
     let later = socket.as_deref().and_then(listen);
     launch::add_pending(requests);
-    ui::style::read_desktop_accent();
+    ui::schemes::load();
+    ui::schemes::read_desktop();
+    ui::schemes::read_accent();
     run(later);
     if let Some(p) = socket {
         let _ = std::fs::remove_file(p);

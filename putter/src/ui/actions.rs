@@ -619,6 +619,7 @@ impl MainView {
                 }
             }
             "toggle-compact" => change_settings(&w, |s| s.ui.compact_ui = !s.ui.compact_ui),
+            "choose-theme" => dlg::themes::interface(),
             "toggle-sidebar" => w.sidebar.visible.set(!w.sidebar.visible.get()),
             "toggle-passthrough" => self.set_passthrough(!super::PASS.get(), window, cx),
             "focus-sidebar" => {

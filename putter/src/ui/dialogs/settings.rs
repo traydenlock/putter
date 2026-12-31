@@ -159,11 +159,14 @@ impl Settings {
             let names: Vec<_> = TerminalTheme::theme_names()
                 .into_iter()
                 .map(|n| {
-                    let label = if n == terminal_themes::FOLLOW_SYSTEM_THEME { i18n("Follow System") } else { n.clone() };
+                    let label = if n == terminal_themes::FOLLOW_SYSTEM_THEME { i18n("Match interface theme") } else { n.clone() };
                     (n, label)
                 })
                 .collect();
             f.pick("Terminal Theme", "", &mut t.color_theme, &names);
+            if f.action("swatch-book", "Browse terminal themes", "Konsole's color schemes and more, with previews") {
+                super::themes::terminal(t.color_theme.clone(), self.themes.clone());
+            }
             let own = !TerminalTheme::is_builtin(&t.color_theme)
                 && t.color_theme != terminal_themes::FOLLOW_SYSTEM_THEME;
             let mut b = vec![("plus", "New custom theme")];
@@ -291,14 +294,26 @@ impl Settings {
         }
         let ui = &mut self.s.ui;
         f.group("Appearance", "", |f| {
+            let theme = crate::ui::schemes::chosen_name();
+            let shown = theme.clone().unwrap_or_else(|| i18n("Follow Desktop"));
+            if f.action("palette", "Theme", &shown) {
+                super::themes::interface();
+            }
             let o = [
                 (ColorScheme::System, i18n("System")),
                 (ColorScheme::Light, i18n("Light")),
                 (ColorScheme::Dark, i18n("Dark")),
             ];
-            if f.pick("Color scheme", "Light, dark or follow the system appearance", &mut ui.color_scheme, &o) {
-                crate::ui::apply_color_scheme(ui.color_scheme);
-            }
+            let hint = if theme.is_none() {
+                "Light, dark or follow the system appearance"
+            } else {
+                "Used when the theme is Follow Desktop"
+            };
+            f.enabled(theme.is_none(), |f| {
+                if f.pick("Color scheme", hint, &mut ui.color_scheme, &o) {
+                    crate::ui::apply_color_scheme(ui.color_scheme);
+                }
+            });
             let all: Vec<_> =
                 crate::i18n::available_languages().iter().map(|l| (l.0.to_string(), i18n(l.1))).collect();
             f.pick("Language", "Restart required to apply", &mut ui.language, &all);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Putter-VERSION-x86_64.AppImage from an unpacked Arch package.
+# Builds Putter-VERSION-3-x86_64.AppImage from an unpacked Arch package.
 # Usage: build.sh PACKAGE_ROOT OUTPUT_DIR
 # Needs patchelf, and appimagetool and runtime-x86_64 (AppImage/type2-runtime) in OUTPUT_DIR.
 # Run it on Ubuntu 24.04: the libraries come from there, and the result needs glibc 2.39.
@@ -23,4 +23,4 @@ ln -s usr/bin/putter AppDir/AppRun
 cp "AppDir/usr/share/applications/$id.desktop" "AppDir/usr/share/icons/hicolor/scalable/apps/$id.svg" AppDir/
 ln -s "$id.svg" AppDir/.DirIcon
 ARCH=x86_64 VERSION=$version APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream \
-  --runtime-file runtime AppDir "Putter-$version-x86_64.AppImage"
+  --runtime-file runtime AppDir "Putter-$version-3-x86_64.AppImage"

@@ -9,6 +9,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+mod data;
+
 /// Parses the digits of a hex colour, `RRGGBB` or `RRGGBBAA` without the `#`,
 /// into its red, green, blue and alpha bytes.
 ///
@@ -234,17 +236,55 @@ impl TerminalTheme {
             Self::monokai_theme(),
             Self::dracula_theme(),
         ]
+        .into_iter()
+        .chain(data::KONSOLE.iter().chain(data::EXTRA).map(Self::from_entry))
+        .collect()
+    }
+
+    /// Makes a theme of an entry of the colour tables.
+    fn from_entry((name, background, foreground, cursor, palette): &data::Entry) -> Self {
+        let color = |c: u32| Color::from_hex(&format!("{c:06x}"));
+        Self {
+            name: (*name).to_string(),
+            background: color(*background),
+            foreground: color(*foreground),
+            cursor: color(*cursor),
+            palette: palette.map(color),
+            is_custom: false,
+        }
+    }
+
+    /// Whether the theme is one of Konsole's own colour schemes.
+    #[must_use]
+    pub fn is_from_konsole(&self) -> bool {
+        !self.is_custom
+            && (self.name.starts_with("Solarized") || data::KONSOLE.iter().any(|e| e.0 == self.name))
+    }
+
+    /// Whether the background is darker than the text.
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        let light = |c: &Color| 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+        light(&self.background) < light(&self.foreground)
     }
 
     /// Gets all available themes (built-in + custom).
+    ///
+    /// A custom theme hides a built-in one of the same name: it was made before
+    /// that name was built in, and must keep its colours.
     #[must_use]
     pub fn all_themes() -> Vec<Self> {
+        Self::merged(get_custom_themes())
+    }
+
+    fn merged(custom: Vec<Self>) -> Vec<Self> {
         let mut themes = Self::builtin_themes();
-        themes.extend(get_custom_themes());
+        themes.retain(|t| !custom.iter().any(|c| c.name == t.name));
+        themes.extend(custom);
         themes
     }
 
-    /// Gets theme by name (searches built-in first, then custom).
+    /// Gets theme by name (a custom theme comes before a built-in one).
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {
         Self::all_themes().into_iter().find(|t| t.name == name)
@@ -321,7 +361,9 @@ impl TerminalTheme {
     /// predicate to decide whether Edit and Delete apply — and they must not.
     #[must_use]
     pub fn is_builtin(name: &str) -> bool {
-        name == FOLLOW_SYSTEM_THEME || Self::builtin_themes().iter().any(|t| t.name == name)
+        name == FOLLOW_SYSTEM_THEME
+            || (Self::builtin_themes().iter().any(|t| t.name == name)
+                && !get_custom_themes().iter().any(|t| t.name == name))
     }
 
     /// Adds or updates a custom theme and persists to disk.
@@ -607,6 +649,23 @@ mod tests {
         assert_eq!(Color::from_hex("#0а0ff"), Color::new(0.0, 0.0, 0.0));
         assert_eq!(Color::from_hex("#10203040"), Color::new(0.0, 0.0, 0.0));
         assert_eq!(Color::from_hex("#FF0000"), Color::new(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_custom_theme_hides_a_built_in_one_of_the_same_name() {
+        let mut own = TerminalTheme::new_custom("Nord");
+        own.background = Color::from_hex("#123456");
+        let all = TerminalTheme::merged(vec![own.clone()]);
+        assert_eq!(all.iter().filter(|t| t.name == "Nord").collect::<Vec<_>>(), [&own]);
+        assert_eq!(all.len(), TerminalTheme::builtin_themes().len());
+    }
+
+    #[test]
+    fn built_in_text_can_be_read() {
+        for t in TerminalTheme::builtin_themes() {
+            let light = |c: &Color| 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+            assert!((light(&t.background) - light(&t.foreground)).abs() > 0.2, "{}", t.name);
+        }
     }
 
     #[test]
