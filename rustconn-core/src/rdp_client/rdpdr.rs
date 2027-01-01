@@ -2371,6 +2371,7 @@ mod drive_io_tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn share_paths_reject_parent_traversal_and_symlinks() {
         let share = tempfile::tempdir().expect("share");

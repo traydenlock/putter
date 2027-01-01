@@ -2662,7 +2662,7 @@ pub fn reconnect_generic_vte_in_place(
             matches!(
                 conn.protocol_config,
                 rustconn_core::ProtocolConfig::Telnet(_)
-            ) && !rustconn_core::which::is_available("telnet")
+            ) && !rustconn_core::protocol::detect_telnet_client().installed
         })
     });
     if telnet_missing {
@@ -3230,7 +3230,7 @@ fn start_telnet_connection_internal(
     if matches!(
         conn.protocol_config,
         rustconn_core::ProtocolConfig::Telnet(_)
-    ) && !rustconn_core::which::is_available("telnet")
+    ) && !rustconn_core::protocol::detect_telnet_client().installed
     {
         tracing::warn!(
             connection = %conn_name,

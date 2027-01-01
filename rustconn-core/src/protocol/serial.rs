@@ -59,6 +59,10 @@ impl Protocol for SerialProtocol {
             return None;
         };
 
+        if cfg!(windows) {
+            return plink_command(config);
+        }
+
         let mut cmd = vec![
             "picocom".to_string(),
             "--baud".to_string(),
@@ -105,6 +109,52 @@ impl Protocol for SerialProtocol {
     }
 }
 
+/// The command of PuTTY's `plink`, which takes picocom's place on Windows.
+///
+/// `None` when the device is not a `COM` port.
+#[cfg_attr(
+    not(any(windows, test)),
+    allow(dead_code, reason = "used on Windows, tested everywhere")
+)]
+fn plink_command(config: &crate::models::SerialConfig) -> Option<Vec<String>> {
+    let device = config.device.trim().to_ascii_uppercase();
+    let number = device.strip_prefix("COM")?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        tracing::warn!(%device, "not a COM port");
+        return None;
+    }
+    let line = format!(
+        "{},{},{},{},{}",
+        config.baud_rate.value(),
+        config.data_bits.value(),
+        match config.parity {
+            SerialParity::None => "n",
+            SerialParity::Odd => "o",
+            SerialParity::Even => "e",
+        },
+        match config.stop_bits {
+            SerialStopBits::One => "1",
+            SerialStopBits::Two => "2",
+        },
+        match config.flow_control {
+            SerialFlowControl::None => "N",
+            SerialFlowControl::Hardware => "R",
+            SerialFlowControl::Software => "X",
+        }
+    );
+    let mut cmd = ["plink", "-serial", "-sercfg"].map(str::to_owned).to_vec();
+    cmd.push(line);
+    cmd.extend(
+        config
+            .custom_args
+            .iter()
+            .filter(|arg| !arg.contains(['\0', '\n']))
+            .cloned(),
+    );
+    cmd.push(device);
+    Some(cmd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +167,19 @@ mod tests {
             0,
             ProtocolConfig::Serial(config),
         )
+    }
+
+    #[test]
+    fn plink_takes_the_line_settings() {
+        let mut config = SerialConfig {
+            device: "com3".to_string(),
+            ..SerialConfig::default()
+        };
+        config.flow_control = SerialFlowControl::Hardware;
+        let cmd = plink_command(&config).expect("a COM port");
+        assert_eq!(cmd, ["plink", "-serial", "-sercfg", "115200,8,n,1,R", "COM3"]);
+        config.device = "COM3 & calc".to_string();
+        assert!(plink_command(&config).is_none());
     }
 
     #[test]

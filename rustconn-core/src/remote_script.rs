@@ -2009,7 +2009,7 @@ fn stop_session_child(child: &mut Child, grace: Duration) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::{Mutex, OnceLock};

@@ -79,7 +79,7 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
 pub fn set_file_times(file: &std::fs::File, access: i64, write: i64) -> std::io::Result<()> {
     use windows_sys::Win32::Foundation::FILETIME;
     let time = |t: i64| {
-        (t > 0).then(|| FILETIME {
+        (t > 0).then_some(FILETIME {
             dwLowDateTime: t as u32,
             dwHighDateTime: (t >> 32) as u32,
         })

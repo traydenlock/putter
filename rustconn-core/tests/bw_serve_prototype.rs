@@ -17,6 +17,7 @@
 //!
 //! SPIKE artefact on 0.24.0-bw-serve-spike — not a production module.
 
+#![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
     reason = "a spike prototype test uses unwrap for brevity"

@@ -396,6 +396,12 @@ impl TerminalNotebook {
         argv.push(host);
         let port_str = port.to_string();
         argv.push(&port_str);
+        // Windows leaves its own telnet out unless asked; PuTTY has one too.
+        if cfg!(windows) && !rustconn_core::which::is_available("telnet") {
+            argv = vec!["plink", "-telnet", "-P", &port_str];
+            argv.extend(extra_args);
+            argv.push(host);
+        }
         self.spawn_command(session_id, &argv, None, None, None)
     }
 

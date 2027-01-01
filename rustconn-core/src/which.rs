@@ -103,6 +103,7 @@ pub(crate) fn windows_program_dirs() -> Vec<String> {
         "FileZilla FTP Client",
         "Cyberduck",
         "RustDesk",
+        "PuTTY",
         "Amazon\\SessionManagerPlugin\\bin",
         "Tailscale",
         "cloudflared",

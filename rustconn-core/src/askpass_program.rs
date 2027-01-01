@@ -126,7 +126,7 @@ pub fn answer() -> Option<i32> {
         out.write_all(&secret).ok()?;
         out.flush().ok()
     };
-    Some(if reply().is_some() { 0 } else { 1 })
+    Some(i32::from(reply().is_none()))
 }
 
 /// Splits `NAME=value`s off a command line, with helper paths taken apart.

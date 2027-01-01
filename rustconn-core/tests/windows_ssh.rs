@@ -39,6 +39,9 @@ fn login(hops: usize, target: &str) {
     let script = ssh_askpass::helper_script(AskpassSlot::Target).expect("helper");
     let mut cmd = Command::new("ssh");
     cmd.args(["-v", "-o", "StrictHostKeyChecking=accept-new"]);
+    // A session's own sharing options, which must not get in the way here.
+    let share = format!("ControlPath={}", rustconn_core::ssh_control_path(target, 22));
+    cmd.args(["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", &share]);
     let passwords = match route {
         Some(JumpRoute::ProxyCommand { command, passwords }) => {
             println!("{command}");

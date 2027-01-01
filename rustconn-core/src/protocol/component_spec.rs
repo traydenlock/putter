@@ -96,6 +96,8 @@ pub enum PackageManager {
     Brew,
     /// RubyGems.
     Gem,
+    /// The Windows Package Manager.
+    Winget,
 }
 
 impl PackageManager {
@@ -109,6 +111,7 @@ impl PackageManager {
             Self::Zypper => "zypper",
             Self::Brew => "brew",
             Self::Gem => "gem",
+            Self::Winget => "winget",
         }
     }
 }
@@ -507,7 +510,13 @@ pub(super) static TELNET: ComponentSpec = ComponentSpec {
     name: "Telnet",
     // No version flag: `telnet` has none, so it is started bare with stdin
     // closed and its first line of output is reported.
+    #[cfg(not(windows))]
     binaries: &[Binary::new("telnet", "Telnet", &[])],
+    #[cfg(windows)]
+    binaries: &[
+        Binary::new("telnet", "Telnet", &[]),
+        Binary::new("plink", "PuTTY", &["-V"]),
+    ],
     protocols: &["telnet"],
     install: &[InstallOption::new(
         InstallPlatform::Any,
@@ -545,8 +554,11 @@ pub(super) static WAYPIPE: ComponentSpec = ComponentSpec {
 
 pub(super) static PICOCOM: ComponentSpec = ComponentSpec {
     id: "picocom",
-    name: "picocom",
+    name: if cfg!(windows) { "PuTTY" } else { "picocom" },
+    #[cfg(not(windows))]
     binaries: &[Binary::new("picocom", "picocom", &["--help"])],
+    #[cfg(windows)]
+    binaries: &[Binary::new("plink", "PuTTY", &["-V"])],
     protocols: &["serial"],
     install: &[
         InstallOption::new(InstallPlatform::Any, "Install picocom package").with(&[

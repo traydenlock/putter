@@ -882,6 +882,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn password_file_is_0600_holds_the_encoding_and_is_removed_on_drop() {
         use std::os::unix::fs::PermissionsExt;

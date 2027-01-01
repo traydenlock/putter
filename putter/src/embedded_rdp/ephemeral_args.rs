@@ -167,7 +167,7 @@ impl std::fmt::Debug for EphemeralRdpArgs {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

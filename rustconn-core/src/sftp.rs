@@ -342,7 +342,8 @@ fn validate_socket_path_as(path: &str, uid: Option<u32>) -> SocketPathValidation
     let Some(path) = normalize_socket_path(path) else {
         return SocketPathValidation::Empty;
     };
-    if !path.starts_with('/') && !(cfg!(windows) && path.starts_with(r"\\.\pipe\")) {
+    let absolute = path.starts_with('/') || cfg!(windows) && path.starts_with(r"\\.\pipe\");
+    if !absolute {
         return SocketPathValidation::NotAbsolute;
     }
     let Ok(metadata) = std::fs::metadata(&path) else {

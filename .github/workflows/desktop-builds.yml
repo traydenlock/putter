@@ -57,7 +57,8 @@ jobs:
           $env:PUTTER_TEST_SSH = "sshtest:$password"
           cargo build --locked -p rustconn-cli
           cargo test --locked -p rustconn-core --test windows_ssh --no-run
-          Copy-Item target\debug\rustconn-cli.exe target\debug\deps\putter-cli.exe
+          Get-ChildItem target\debug -Recurse -Filter windows_ssh*.exe |
+            ForEach-Object { Copy-Item target\debug\rustconn-cli.exe (Join-Path $_.DirectoryName putter-cli.exe) }
           cargo test --locked -p rustconn-core --test windows_ssh -- --test-threads 1
           exit $LASTEXITCODE
   windows:

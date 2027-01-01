@@ -221,7 +221,13 @@ fn export_loop(w: &Rc<MainWindow>) {
 
 /// Takes over changes that the command line tool or another process saved.
 fn watch_config(w: &Rc<MainWindow>) {
-    let dir = with_state(&w.state, |s| s.config_manager().config_dir().to_path_buf());
+    let dir = with_state(&w.state, |s| {
+        // The folder isn't there yet on a first start, and only a folder that exists can be watched.
+        if let Err(e) = s.config_manager().ensure_config_dir() {
+            tracing::warn!(%e, "could not make the settings folder");
+        }
+        s.config_manager().config_dir().to_path_buf()
+    });
     let watcher = match rustconn_core::config::watch::ConfigWatcher::new(&dir) {
         Ok(x) => x,
         Err(e) => {

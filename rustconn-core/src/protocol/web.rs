@@ -778,6 +778,7 @@ mod tests {
         std::fs::remove_dir_all(kept_dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_sweep_removes_only_stale_unlocked_browser_profiles() {
         let base = tempfile::tempdir().unwrap();

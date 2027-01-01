@@ -919,6 +919,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_pywinrm_wrapper_runs_python_with_the_component_path() {
         use std::os::unix::fs::PermissionsExt;

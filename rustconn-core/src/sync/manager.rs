@@ -2178,6 +2178,7 @@ mod tests {
 
     /// A file that has not changed on this disk since the last import is not
     /// imported again at every start; neither is one that is not there.
+    #[cfg(unix)]
     #[test]
     fn a_file_that_has_not_changed_since_is_left_alone() {
         let dir = TempDir::new().unwrap();

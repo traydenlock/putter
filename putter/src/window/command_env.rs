@@ -252,7 +252,7 @@ impl std::fmt::Debug for EphemeralVvFile {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
