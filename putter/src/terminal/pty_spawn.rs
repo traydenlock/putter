@@ -172,25 +172,35 @@ mod tests {
         let _ = nix::sys::wait::waitpid(pid, None);
     }
 
+    /// Reads what the child writes until `end` is in it or the child is gone,
+    /// which the PTY reports as EIO rather than EOF. A signal is neither, so
+    /// the read goes on after one, as the relay's does.
+    fn read_until(master: OwnedFd, end: &str) -> String {
+        let mut master = std::fs::File::from(master);
+        let mut seen = String::new();
+        let mut buf = [0_u8; 256];
+        while !seen.contains(end) {
+            match master.read(&mut buf) {
+                Ok(0) => {
+                    eprintln!("the terminal ended");
+                    break;
+                }
+                Ok(n) => seen.push_str(&String::from_utf8_lossy(&buf[..n])),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => eprintln!("interrupted"),
+                Err(e) => {
+                    eprintln!("{e}");
+                    break;
+                }
+            }
+        }
+        seen
+    }
+
     #[test]
     fn output_of_the_child_arrives_on_the_master() {
         let child = spawn_on_pty(&["echo", "hello-from-child"], &[], None, (24, 80))
             .expect("echo should spawn");
-        let mut master = std::fs::File::from(child.master);
-
-        let mut seen = String::new();
-        let mut buf = [0_u8; 256];
-        // The PTY reports EIO rather than EOF once the child has gone, which is
-        // the read loop's normal exit condition too.
-        while let Ok(n) = master.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
-            if seen.contains("hello-from-child") {
-                break;
-            }
-        }
+        let seen = read_until(child.master, "hello-from-child");
         reap(child.pid);
         assert!(seen.contains("hello-from-child"), "got {seen:?}");
     }
@@ -201,19 +211,7 @@ mod tests {
         // the point of sizing the PTY before exec.
         let child =
             spawn_on_pty(&["stty", "size"], &[], None, (31, 101)).expect("stty should spawn");
-        let mut master = std::fs::File::from(child.master);
-
-        let mut seen = String::new();
-        let mut buf = [0_u8; 128];
-        while let Ok(n) = master.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
-            if seen.contains('\n') {
-                break;
-            }
-        }
+        let seen = read_until(child.master, "\n");
         reap(child.pid);
         assert!(
             seen.contains("31 101"),
@@ -227,19 +225,7 @@ mod tests {
         // exactly how ssh reads a password (#175).
         let child = spawn_on_pty(&["sh", "-c", "echo tty-ok > /dev/tty"], &[], None, (24, 80))
             .expect("sh should spawn");
-        let mut master = std::fs::File::from(child.master);
-
-        let mut seen = String::new();
-        let mut buf = [0_u8; 128];
-        while let Ok(n) = master.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
-            if seen.contains("tty-ok") {
-                break;
-            }
-        }
+        let seen = read_until(child.master, "tty-ok");
         reap(child.pid);
         assert!(
             seen.contains("tty-ok"),
@@ -273,19 +259,7 @@ mod tests {
             (24, 80),
         )
         .expect("sh should spawn");
-        let mut master = std::fs::File::from(child.master);
-
-        let mut seen = String::new();
-        let mut buf = [0_u8; 128];
-        while let Ok(n) = master.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
-            if seen.contains("relayed") {
-                break;
-            }
-        }
+        let seen = read_until(child.master, "relayed");
         reap(child.pid);
         assert!(seen.contains("relayed"), "got {seen:?}");
     }
