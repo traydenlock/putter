@@ -1,0 +1,115 @@
+# Builds the Putter Flatpak from this source folder:
+#   flatpak-builder --user --install-deps-from=flathub --repo=repo build packaging/flatpak/dev.putter.Putter.yml
+#   flatpak build-bundle repo putter.flatpak dev.putter.Putter \
+#     --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+# The permissions and the bundled tools follow RustConn's own Flatpak.
+app-id: dev.putter.Putter
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: putter
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --socket=pulseaudio
+  - --share=network
+  # Graphics card, and serial ports for picocom
+  - --device=all
+  # SSH keys and the cloud tools' settings
+  - --filesystem=~/.ssh:ro
+  - --filesystem=~/.aws
+  - --filesystem=~/.config/gcloud:ro
+  - --filesystem=~/.azure:ro
+  - --filesystem=~/.kube:ro
+  - --socket=ssh-auth
+  # SFTP transfers
+  - --filesystem=xdg-download:create
+  # Plasma's colors and font, for the "Follow Desktop" theme
+  - --filesystem=xdg-config/kdeglobals:ro
+  - --filesystem=xdg-config/kdedefaults:ro
+  # Password stores
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
+  - --talk-name=org.keepassxc.KeePassXC.BrowserServer
+  # Tray icon
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Local shells and other programs on the computer itself
+  - --talk-name=org.freedesktop.Flatpak
+  # Some distributions export a shell function named mc that is wrong inside the sandbox.
+  - --unset-env=BASH_FUNC_mc%%
+  # Keeps the translations out of Flatpak's per-language split, so every language can be picked.
+  - --env=LOCALEDIR=/app/share/putter/locale
+
+modules:
+  - name: telnet
+    buildsystem: autotools
+    config-opts:
+      - --disable-servers
+      - --disable-clients
+      - --enable-telnet
+    sources:
+      - type: archive
+        url: https://ftpmirror.gnu.org/inetutils/inetutils-2.5.tar.xz
+        mirror-urls:
+          - https://ftp.gnu.org/gnu/inetutils/inetutils-2.5.tar.xz
+        sha256: 87697d60a31e10b5cb86a9f0651e1ec7bee98320d048c0739431aac3d5764fb6
+      - type: patch
+        path: patches/inetutils-CVE-2026-32772.patch
+    cleanup:
+      - /share/info
+      - /share/man
+
+  - name: picocom
+    buildsystem: simple
+    build-commands:
+      - make
+      - install -Dm755 picocom /app/bin/picocom
+    sources:
+      - type: archive
+        url: https://gitlab.com/wsakernel/picocom/-/archive/2024-07/picocom-2024-07.tar.gz
+        sha256: 4379de2ec591a5848123f37ccdbc7fbeee6dd3520ef1ce4119d84202fc268a17
+
+  - name: mc
+    buildsystem: autotools
+    config-opts:
+      - --with-screen=slang
+      - --disable-vfs-sftp
+    # Putter starts mc.bin inside a Flatpak.
+    post-install:
+      - ln -s mc /app/bin/mc.bin
+    sources:
+      - type: archive
+        url: https://ftp.osuosl.org/pub/midnightcommander/mc-4.8.33.tar.xz
+        mirror-urls:
+          - http://ftp.midnight-commander.org/mc-4.8.33.tar.xz
+        sha256: cae149d42f844e5185d8c81d7db3913a8fa214c65f852200a9d896b468af164c
+    cleanup:
+      - /share/man
+
+  - name: putter
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/putter/cargo-home
+        # .cargo/config.toml asks for clang and mold, which the SDK does not have.
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
+        CARGO_ENCODED_RUSTFLAGS: ''
+    build-commands:
+      - cargo build --locked --release -p putter -p rustconn-cli
+      - packaging/install-files.sh /app target/release share/putter/locale
+      - install -Dm644 -t /app/share/licenses/putter LICENSE
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .git
+          - .flatpak-builder

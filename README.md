@@ -8,20 +8,34 @@ Putter is a modified version of [RustConn](https://github.com/totoshko88/RustCon
 replaces the GTK4 interface. It was modified in 2026 by the Putter project and is not made or endorsed by
 RustConn's author.
 
-## Install on Arch Linux
+## Install
 
-    sudo pacman -U putter-0.31.0-3-x86_64.pkg.tar.zst
+Get the packages from the [releases page](https://github.com/traydenlock/putter/releases). They are for 64-bit Intel
+and AMD computers. Putter needs a Vulkan driver, which desktops usually have. Without a graphics card, install
+`vulkan-swrast` (Arch) or `mesa-vulkan-drivers` (Debian, Ubuntu).
 
-To build the package yourself, put `PKGBUILD` and `putter-0.31.0.tar.gz` in one folder and run `makepkg -si`.
+**Debian 13, Ubuntu 24.04 and later**
 
-A Vulkan driver is needed. Without a graphics card, install `vulkan-swrast`.
+    sudo apt install ./putter_0.31.0-4_amd64.deb
 
-## AppImage
+**Arch Linux**
+
+    sudo pacman -U putter-0.31.0-4-x86_64.pkg.tar.zst
+
+**Flatpak**
+
+    flatpak install --user putter-0.31.0-4-x86_64.flatpak
+    flatpak run dev.putter.Putter
+
+It fetches the Freedesktop runtime from Flathub. Midnight Commander, telnet and picocom are included. Local shells
+run on your computer, outside the sandbox.
+
+**AppImage**
 
     chmod +x Putter-0.31.0-4-x86_64.AppImage
     ./Putter-0.31.0-4-x86_64.AppImage
 
-It needs glibc 2.39 or later (Arch, Ubuntu 24.04, Debian 13, Fedora 40). `packaging/appimage/build.sh` builds it.
+It needs glibc 2.39 or later (Arch, Ubuntu 24.04, Debian 13, Fedora 40).
 
 ## Settings and passwords
 
@@ -29,6 +43,8 @@ Putter uses RustConn's folders (`~/.config/rustconn`, `~/.local/share/rustconn`)
 connections made in RustConn appear in Putter. To keep them apart, start it with another folder:
 
     putter --config-dir ~/.config/putter
+
+The Flatpak keeps its own settings in `~/.var/app/dev.putter.Putter/config/rustconn`.
 
 `putter-cli` is RustConn's command-line tool. It works on the same connections.
 
@@ -43,7 +59,15 @@ RustConn does not read. A terminal theme that RustConn does not know is shown th
 
     cargo build --release -p putter -p rustconn-cli
 
-Rust 1.95 or later, plus the headers of alsa, dbus, fontconfig, libxkbcommon and wayland.
+Rust 1.95 or later, clang, mold, cmake and gettext, plus the headers of alsa, dbus, fontconfig, libxkbcommon,
+openssl and wayland.
+
+The package recipes are in `packaging/`:
+
+- `packaging/debian/build.sh OUTPUT_DIR` packs a finished build on Ubuntu 24.04.
+- `packaging/arch/PKGBUILD`: run `makepkg -si` in a folder that holds it.
+- `packaging/flatpak/dev.putter.Putter.yml`: the commands are at its top.
+- `packaging/appimage/build.sh` packs an unpacked Arch package.
 
 ## License
 

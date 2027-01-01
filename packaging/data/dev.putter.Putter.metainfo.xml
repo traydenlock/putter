@@ -5,6 +5,8 @@
   <summary>Manage remote connections</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
+  <url type="homepage">https://github.com/traydenlock/putter</url>
+  <url type="bugtracker">https://github.com/traydenlock/putter/issues</url>
   <developer id="dev.putter">
     <name>The Putter project</name>
   </developer>
@@ -28,6 +30,6 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.31.0" date="2026-12-31"/>
+    <release version="0.31.0" date="2027-01-01"/>
   </releases>
 </component>

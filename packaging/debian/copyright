@@ -1,0 +1,42 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: putter
+Source: https://github.com/traydenlock/putter
+Comment: Putter is a modified version of RustConn 0.31.0
+ (https://github.com/totoshko88/RustConn), changed in 2026 by the Putter project.
+ The material authored by Anton Isaiev carries additional terms under section 7
+ of GPL-3.0, set out in /usr/share/doc/putter/NOTICE.
+
+Files: *
+Copyright: 2024-2026 Anton Isaiev, Ukraine
+           2026 The Putter project
+License: GPL-3.0+
+
+Files: putter/assets/icons/lucide/*
+Copyright: Lucide Contributors
+License: ISC
+Comment: The full text is in /usr/share/doc/putter/LICENSE-LUCIDE.
+
+Files: putter/assets/fontawesome/*
+Copyright: Fonticons, Inc. (https://fontawesome.com)
+License: CC-BY-4.0
+Comment: The full text is in /usr/share/doc/putter/LICENSE-FONTAWESOME.
+
+Files: putter/assets/color-schemes/*
+Copyright: The authors named in /usr/share/doc/putter/LICENSE-COLOR-SCHEMES
+License: various
+ See /usr/share/doc/putter/LICENSE-COLOR-SCHEMES.
+
+License: GPL-3.0+
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation, either version 3 of the License, or (at your option) any later
+ version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 3
+ is in /usr/share/common-licenses/GPL-3.
+
+License: ISC
+ See /usr/share/doc/putter/LICENSE-LUCIDE.
+
+License: CC-BY-4.0
+ See https://creativecommons.org/licenses/by/4.0/legalcode
