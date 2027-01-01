@@ -410,9 +410,7 @@ fn cmd_snippet_run(
         }
 
         println!("Executing: {command}");
-        let status = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(&command)
+        let status = rustconn_core::shell_command::command(&command)
             .status()
             .map_err(|e| CliError::Snippet(format!("Failed to execute command: {e}")))?;
 

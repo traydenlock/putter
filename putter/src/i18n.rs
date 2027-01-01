@@ -13,10 +13,51 @@
 //! let msg = ni18n("1 connection", "{} connections", count);
 //! ```
 
+#[cfg(not(target_os = "linux"))]
+use crate::gettextrs::{gettext, ngettext};
+#[cfg(target_os = "linux")]
 use gettextrs::{gettext, ngettext};
 
 /// The gettext domain for RustConn
 pub const GETTEXT_DOMAIN: &str = "putter";
+
+/// Gets ready for [`apply_language_from_config`], which does the work here.
+///
+/// # Errors
+///
+/// None; the type is the one it has on Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn init() -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Loads the catalogue of the configured language, or else of the first
+/// language of the system that has one.
+#[cfg(not(target_os = "linux"))]
+pub fn apply_language_from_config() {
+    let lang = read_language_from_config().unwrap_or_default();
+    let languages = if lang.is_empty() || lang == "system" {
+        system_languages()
+    } else {
+        vec![lang_to_locale(&lang)]
+    };
+    let dir = std::path::PathBuf::from(locale_dir());
+    crate::gettextrs::load(&dir, languages.iter().map(String::as_str));
+}
+
+/// The user's languages, the preferred one first.
+#[cfg(target_os = "macos")]
+fn system_languages() -> Vec<String> {
+    objc2_foundation::NSLocale::preferredLanguages()
+        .iter()
+        .filter_map(|tag| posix_locale_from_language_tag(&tag.to_string()))
+        .collect()
+}
+#[cfg(windows)]
+fn system_languages() -> Vec<String> {
+    let tag = putter_os_sys::user_locale();
+    tag.and_then(|t| posix_locale_from_language_tag(&t)).into_iter().collect()
+}
 
 /// Initializes gettext for the application.
 ///
@@ -29,12 +70,8 @@ pub const GETTEXT_DOMAIN: &str = "putter";
 /// reason to stop: the application then runs untranslated. The caller reports
 /// it, because this runs before the tracing subscriber exists and a `warn!`
 /// from here would be lost.
+#[cfg(target_os = "linux")]
 pub fn init() -> std::io::Result<()> {
-    // Before anything reads the locale: gives a Dock or Finder start the
-    // language a terminal start gets from `LANG`.
-    #[cfg(target_os = "macos")]
-    adopt_macos_language();
-
     // Set locale from environment.
     //
     // Routed through `rustconn-locale-sys` because `setlocale` is `unsafe` and
@@ -70,46 +107,9 @@ pub fn init() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Sets `LANG` from macOS's language preferences when it names no real
-/// locale.
-///
-/// On macOS the gettext RustConn links is GNU gettext 1.0, and there it takes
-/// the message language from `LANG` alone: measured with the system
-/// `setlocale`, as RustConn calls it, `LANG=en_US.UTF-8` gives English whatever
-/// `LANGUAGE`, `LC_MESSAGES` or `LC_ALL` say, and `LANG=C.UTF-8` gives the
-/// untranslated strings. With no `LANG` at all it reads the system's language
-/// preferences itself.
-///
-/// A terminal exports a `LANG` such as `it_IT.UTF-8`. LaunchServices — the
-/// Dock, Finder, Spotlight, `open` — was seen to export `LANG=C.UTF-8` on
-/// macOS 27, so an app started from the Dock was English whatever the system
-/// language. When `LANG` is unset, empty or a `C` locale, it is replaced by the
-/// first entry of the system's Preferred Languages (`it-IT` → `it_IT.UTF-8`),
-/// or `en_US.UTF-8` if there is none. A `LANG` that names a real locale is left
-/// alone, so a terminal start behaves as before.
-///
-/// Runs first in [`init`], on the startup thread, before `setlocale`; the write
-/// goes through `rustconn-env-sys` like the `LANGUAGE` and `GSK_RENDERER`
-/// writes that follow it. A language picked in Settings is applied the same
-/// way, through `LANG`, in [`apply_configured_language`].
-#[cfg(target_os = "macos")]
-fn adopt_macos_language() {
-    if std::env::var("LANG").is_ok_and(|lang| !lang.is_empty() && !is_c_locale(&lang)) {
-        return;
-    }
-    let preferred = objc2_foundation::NSLocale::preferredLanguages()
-        .firstObject()
-        .map(|tag| tag.to_string());
-    let locale = preferred
-        .as_deref()
-        .and_then(posix_locale_from_language_tag)
-        .unwrap_or_else(|| "en_US.UTF-8".to_string());
-    rustconn_env_sys::set_startup_var("LANG", &locale);
-}
-
 /// Whether `name` is the `C`/`POSIX` locale, in which gettext translates
 /// nothing: `C`, `POSIX`, or `C` with a codeset or modifier (`C.UTF-8`).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(test)]
 fn is_c_locale(name: &str) -> bool {
     name == "POSIX" || name == "C" || name.starts_with("C.") || name.starts_with("C@")
 }
@@ -121,7 +121,7 @@ fn is_c_locale(name: &str) -> bool {
 /// picks the region for a bare Chinese tag (`zh-Hant` → `zh_TW`). A tag without
 /// a two-letter region (`en`, `es-419`) gets the language's usual region from
 /// [`lang_to_locale`]. `None` for something that is not a language tag.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(not(target_os = "linux"), test))]
 fn posix_locale_from_language_tag(tag: &str) -> Option<String> {
     let mut subtags = tag.split(['-', '_']);
     let language = subtags.next()?.to_ascii_lowercase();
@@ -189,6 +189,7 @@ fn posix_locale_from_language_tag(tag: &str) -> Option<String> {
 /// startup window: after a thread was spawned, from a thread other than the one
 /// `main()` runs on, or after the environment was sealed. All three are
 /// programming errors in `main()`'s ordering, not runtime conditions.
+#[cfg(target_os = "linux")]
 pub fn apply_language_from_config() {
     apply_configured_language();
 
@@ -202,6 +203,7 @@ pub fn apply_language_from_config() {
 ///
 /// Split from [`apply_language_from_config`] so that both of its early returns
 /// are followed by the seal, without repeating the call.
+#[cfg(target_os = "linux")]
 fn apply_configured_language() {
     let lang = read_language_from_config().unwrap_or_default();
     if lang.is_empty() || lang == "system" {
@@ -233,18 +235,6 @@ fn apply_configured_language() {
     // to the process-global environment block, and this one has a guard to spend.
     if std::env::var("LANGUAGE").ok().as_deref() != Some(lang.as_str()) {
         rustconn_env_sys::set_startup_var("LANGUAGE", &lang);
-    }
-
-    // On macOS `LANGUAGE` is not enough: gettext 1.0 there ignores it whenever
-    // `LANG` names a locale, so the language has to be `LANG` itself (see
-    // `adopt_macos_language`). macOS has every locale installed, so the
-    // Flatpak concern below does not arise.
-    #[cfg(target_os = "macos")]
-    {
-        let locale = lang_to_locale(&lang);
-        if std::env::var("LANG").ok().as_deref() != Some(locale.as_str()) {
-            rustconn_env_sys::set_startup_var("LANG", &locale);
-        }
     }
 
     // The variable alone is not enough, and this is the other half of #158:
@@ -337,6 +327,12 @@ fn locale_dir() -> String {
     #[cfg(target_os = "macos")]
     if let Some(bundle_locale) = macos_bundle_locale_dir() {
         return bundle_locale;
+    }
+
+    // Windows: beside the program.
+    #[cfg(windows)]
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("locale"))) {
+        return dir.to_string_lossy().into_owned();
     }
 
     // 4. Flatpak
@@ -631,6 +627,7 @@ fn lang_to_locale(lang: &str) -> String {
 /// (RUSTSEC-2026-0244). [`rustconn_locale_sys::init_locale`] checks that and
 /// panics rather than proceeding, but keep it private and keep the single call
 /// site anyway: a panic at startup is still a broken build.
+#[cfg(target_os = "linux")]
 fn apply_language_setlocale(lang: &str) {
     use rustconn_locale_sys::{LocaleCategory, init_locale};
 

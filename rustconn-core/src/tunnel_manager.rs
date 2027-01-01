@@ -222,8 +222,7 @@ impl TunnelManager {
                 crate::ssh_tunnel::create_tunnel_secret_file(pw),
             ) {
                 (Ok(script_path), Ok(secret_path)) => {
-                    cmd.env("SSH_ASKPASS", &script_path);
-                    cmd.env("SSH_ASKPASS_REQUIRE", "force");
+                    cmd.envs(crate::askpass_program::vars(&script_path));
                     cmd.env(crate::ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR, &secret_path);
                     if std::env::var("DISPLAY").is_err() {
                         cmd.env("DISPLAY", "");

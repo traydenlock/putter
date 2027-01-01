@@ -1970,10 +1970,8 @@ fn sleep_unless_stopped(wait: Duration, options: &RunOptions, deadline: Instant)
 
 /// Runs a `.rsc` `run` command locally, as the session runner does.
 fn run_local_command(command: &str, timeout_ms: Option<u32>) -> Result<(i32, String), String> {
-    let mut process = Command::new("sh");
+    let mut process = crate::shell_command::command(command);
     process
-        .arg("-c")
-        .arg(command)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -2011,7 +2009,7 @@ fn stop_session_child(child: &mut Child, grace: Duration) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::{Mutex, OnceLock};

@@ -80,6 +80,14 @@ pub(crate) const MTIME_SLACK: Duration = Duration::from_secs(2);
 
 /// Whether process `pid` exists. A pid that cannot be a process id counts as
 /// alive, so a malformed name never gets a file removed.
+#[cfg(windows)]
+fn process_exists(pid: u32) -> bool {
+    pid == 0 || putter_os_sys::process_exists(pid)
+}
+
+/// Whether process `pid` exists. A pid that cannot be a process id counts as
+/// alive, so a malformed name never gets a file removed.
+#[cfg(unix)]
 fn process_exists(pid: u32) -> bool {
     use nix::errno::Errno;
     use nix::sys::signal::kill;

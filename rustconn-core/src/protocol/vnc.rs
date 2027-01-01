@@ -2,7 +2,6 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -105,10 +104,11 @@ impl VncPasswordFile {
 
     fn write_in_dir(dir: &Path, password: &SecretString) -> Option<Self> {
         let path = dir.join(format!("rustconn-vnc-{}.passwd", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options
             .open(&path)
             .map_err(|error| {
                 tracing::warn!(
@@ -882,6 +882,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn password_file_is_0600_holds_the_encoding_and_is_removed_on_drop() {
         use std::os::unix::fs::PermissionsExt;

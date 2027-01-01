@@ -26,9 +26,17 @@ pub(super) fn filter_program_is_runnable(program: &str) -> bool {
 
 /// Kills a child and collects it, so a failed startup leaves no zombie.
 pub(super) fn reap_child(pid: u32) {
-    let pid = nix::unistd::Pid::from_raw(pid as i32);
-    let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
-    let _ = nix::sys::wait::waitpid(pid, None);
+    #[cfg(unix)]
+    {
+        let pid = nix::unistd::Pid::from_raw(pid as i32);
+        let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+        let _ = nix::sys::wait::waitpid(pid, None);
+    }
+    #[cfg(windows)]
+    {
+        let _ = putter_os_sys::kill_process(pid);
+        let _ = pty_spawn::wait(pid);
+    }
 }
 
 /// What is undone when a session child exits or fails to spawn.
@@ -90,8 +98,16 @@ pub(super) fn watch_child_exit(
     let mut cleanup = Some(cleanup);
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
+        // Windows has exit codes alone; they take the form of `wait` too.
+        #[cfg(windows)]
+        let status = match pty_spawn::wait(pid) {
+            Some(0) | None => 0,
+            Some(code) => i32::try_from(code).map_or(1, |c| c.clamp(1, 255)) << 8,
+        };
+        #[cfg(unix)]
         use nix::sys::wait::{WaitStatus, waitpid};
         // The status in the form `wait` has it, which the exit handlers read.
+        #[cfg(unix)]
         let status = loop {
             match waitpid(nix::unistd::Pid::from_raw(pid as i32), None) {
                 Ok(WaitStatus::Exited(_, code)) => break code << 8,
@@ -155,7 +171,7 @@ pub(super) fn build_child_env(
     let extended_path = rustconn_core::cli_download::get_extended_path();
     let mut env_vec: Vec<Zeroizing<String>> = std::env::vars()
         .map(|(key, value)| {
-            Zeroizing::new(if key == "PATH" {
+            Zeroizing::new(if key.eq_ignore_ascii_case("PATH") {
                 format!("PATH={extended_path}")
             } else {
                 format!("{key}={value}")
@@ -182,6 +198,13 @@ pub(super) fn build_child_env(
     // SSH_ASKPASS unset; OpenSSH >= 8.4 honours this instead (#161).
     #[cfg(target_os = "macos")]
     set(&mut env_vec, "SSH_ASKPASS_REQUIRE=never".to_owned());
+
+    // An app started from the Dock has no locale, and programs then show
+    // anything beyond English letters as question marks.
+    #[cfg(target_os = "macos")]
+    if !env_vec.iter().any(|e| e.starts_with("LANG=") || e.starts_with("LC_ALL=")) {
+        set(&mut env_vec, "LANG=en_US.UTF-8".to_owned());
+    }
 
     push_sandbox_cli_config(&mut env_vec);
 

@@ -28,6 +28,19 @@ use clap::{CommandFactory, Parser};
 use cli::Cli;
 
 fn main() {
+    // On Windows `ssh` runs this program for passwords and jump hosts.
+    #[cfg(windows)]
+    if std::env::var_os("HOME").is_none()
+        && let Ok(home) = std::env::var("USERPROFILE")
+    {
+        rustconn_env_sys::set_startup_var("HOME", &home);
+    }
+    #[cfg(windows)]
+    if let Some(code) =
+        rustconn_core::askpass_program::answer().or_else(rustconn_core::askpass_program::run_env)
+    {
+        std::process::exit(code);
+    }
     let cli = Cli::try_parse().unwrap_or_else(|error| with_rename_hint(error).exit());
     let config_path = cli.config.as_deref();
 

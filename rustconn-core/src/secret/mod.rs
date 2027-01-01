@@ -26,7 +26,10 @@ mod kdbx_backend;
 mod kdbx_keyring;
 mod kdbx_move;
 pub mod keyring;
-#[cfg(all(feature = "system-keyring", not(target_os = "macos")))]
+#[cfg(all(feature = "system-keyring", unix, not(target_os = "macos")))]
+mod libsecret;
+#[cfg(all(feature = "system-keyring", windows))]
+#[path = "windows_credentials.rs"]
 mod libsecret;
 pub(crate) mod local_crypto;
 pub mod lock_state;

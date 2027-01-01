@@ -139,6 +139,7 @@ mod tests {
         assert!(SHELL_SETUP.contains("BASH_VERSION"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn shell_setup_is_valid_bash() {
         // `bash -n` parses without running; skip where there is no bash.
@@ -168,6 +169,7 @@ mod tests {
             .ok()
     }
 
+    #[cfg(unix)]
     #[test]
     fn shell_setup_reports_under_nounset_in_bash() {
         // A non-interactive bash cannot show a prompt, so the prompt cycle is

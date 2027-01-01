@@ -678,6 +678,22 @@ impl SshAgentManager {
     /// Returns `AgentError::StartFailed` if the agent cannot be started or
     /// `ssh-agent` does not finish in time (it has then been killed and reaped).
     pub fn start_agent() -> AgentResult<String> {
+        // Windows runs one agent, as a service that is off at first.
+        #[cfg(windows)]
+        return crate::sftp::windows_agent_pipe()
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                AgentError::StartFailed(
+                    "turn on the \"OpenSSH Authentication Agent\" service in Windows first"
+                        .to_owned(),
+                )
+            });
+        #[cfg(not(windows))]
+        Self::start_own_agent()
+    }
+
+    #[cfg(not(windows))]
+    fn start_own_agent() -> AgentResult<String> {
         let mut cmd = std::process::Command::new("ssh-agent");
         cmd.arg("-s");
         let output = run_agent_command(cmd, AGENT_COMMAND_TIMEOUT, "ssh-agent -s")

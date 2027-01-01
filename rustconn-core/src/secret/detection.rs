@@ -830,7 +830,11 @@ pub fn url_open_command() -> &'static str {
     {
         "open"
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        "explorer.exe"
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         "xdg-open"
     }
@@ -878,6 +882,15 @@ pub fn get_password_manager_launch_command(
             }
             None
         }
+        #[cfg(windows)]
+        crate::config::SecretBackendType::LibSecret => Some((
+            "control.exe".to_string(),
+            vec![
+                "/name".to_string(),
+                "Microsoft.CredentialManager".to_string(),
+            ],
+        )),
+        #[cfg(not(windows))]
         crate::config::SecretBackendType::LibSecret => {
             // Open Seahorse (GNOME Passwords and Keys)
             if crate::which::is_available("seahorse") {

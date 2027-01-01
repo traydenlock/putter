@@ -23,6 +23,9 @@
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(not(target_os = "linux"))]
+use crate::gettextrs::gettext;
+#[cfg(target_os = "linux")]
 use gettextrs::gettext;
 use uuid::Uuid;
 
@@ -79,6 +82,39 @@ fn take_activation_token() -> Option<String> {
     }
 }
 
+/// Embedded SVG icon data (tray-specific variant with cream halo for
+/// visibility on dark KDE/Plasma panels — see issue #157).
+const ICON_SVG: &[u8] = include_bytes!("../assets/icons/tray.svg");
+
+/// The icon as straight RGBA, and its width.
+fn render_svg_rgba(size: u32) -> Option<(Vec<u8>, u32)> {
+    let tree = resvg::usvg::Tree::from_data(
+        ICON_SVG,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
+    let svg_size = tree.size();
+    let scale = (size as f32 / svg_size.width()).min(size as f32 / svg_size.height());
+    let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Some((rgba, size))
+}
+
+#[cfg(not(target_os = "linux"))]
+#[path = "tray_native.rs"]
+mod tray_impl;
+
+#[cfg(target_os = "linux")]
 mod tray_impl {
     use std::sync::mpsc;
 
@@ -88,30 +124,10 @@ mod tray_impl {
 
     use super::*;
 
-    /// Embedded SVG icon data (tray-specific variant with cream halo for
-    /// visibility on dark KDE/Plasma panels — see issue #157).
-    const ICON_SVG: &[u8] = include_bytes!("../assets/icons/tray.svg");
-
     /// Render SVG to ARGB32 pixmap for tray icon
     /// Returns `Vec<Icon>` with rendered icon at specified size
     pub fn render_svg_to_pixmap(size: u32) -> Vec<Icon> {
-        let tree = match resvg::usvg::Tree::from_data(
-            ICON_SVG,
-            &resvg::usvg::Options::default(),
-            &resvg::usvg::Resolvers::default(),
-        ) {
-            Ok(tree) => tree,
-            Err(_) => return Vec::new(),
-        };
-        let mut pixmap = match resvg::tiny_skia::Pixmap::new(size, size) {
-            Some(p) => p,
-            None => return Vec::new(),
-        };
-        let svg_size = tree.size();
-        let scale = (size as f32 / svg_size.width()).min(size as f32 / svg_size.height());
-        let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
-        resvg::render(&tree, transform, &mut pixmap.as_mut());
-        let rgba_data = pixmap.data();
+        let Some((rgba_data, _)) = render_svg_rgba(size) else { return Vec::new() };
         let (rgba_pixels, _rest) = rgba_data.as_chunks::<4>();
         let argb_data: Vec<u8> = rgba_pixels
             .iter()
@@ -419,11 +435,15 @@ pub fn start(w: &std::rc::Rc<crate::window::MainWindow>) {
     if is_running() || !w.state.borrow().settings().ui.enable_tray_icon {
         return;
     }
-    // The first registration on D-Bus can take a while.
     let (tx, rx) = tokio::sync::oneshot::channel();
+    // The first registration on D-Bus can take a while.
+    #[cfg(target_os = "linux")]
     std::thread::spawn(move || {
         let _ = tx.send(TrayManager::new());
     });
+    // The icon belongs to the main thread there.
+    #[cfg(not(target_os = "linux"))]
+    let _ = tx.send(Some(TrayManager::new()).flatten());
     let w = w.clone();
     crate::glib::spawn_future_local(async move {
         let Ok(Some(tray)) = rx.await else {

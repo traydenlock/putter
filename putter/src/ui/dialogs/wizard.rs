@@ -163,7 +163,7 @@ impl Wizard {
             jump: None,
             socket: String::new(),
             group,
-            device: "/dev/ttyUSB0".into(),
+            device: if cfg!(windows) { "COM3" } else { "/dev/ttyUSB0" }.into(),
             baud: 115_200,
             context: String::new(),
             namespace: "default".into(),

@@ -211,6 +211,10 @@ pub fn script_contents(slot: AskpassSlot) -> String {
 /// error level), and [`AskpassError::CachePoisoned`] if the cache lock is
 /// poisoned.
 pub fn helper_script(slot: AskpassSlot) -> Result<PathBuf, AskpassError> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Account;
+        return Ok(crate::askpass_program::helper(&slot.env_var_name(), kind));
+    }
     static SCRIPTS: OnceLock<Mutex<HashMap<AskpassSlot, PathBuf>>> = OnceLock::new();
     let cache = SCRIPTS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = cache.lock().map_err(|_| AskpassError::CachePoisoned)?;
@@ -299,8 +303,9 @@ pub fn child_env(
                     path.display()
                 )));
                 cleanup_paths.push(path);
-                env.push(Zeroizing::new(format!("SSH_ASKPASS={}", script.display())));
-                env.push(Zeroizing::new("SSH_ASKPASS_REQUIRE=force".to_string()));
+                for (name, value) in crate::askpass_program::vars(script) {
+                    env.push(Zeroizing::new(format!("{name}={value}")));
+                }
             }
             Err(error) => {
                 tracing::error!(%error, "Failed to create target askpass secret file");

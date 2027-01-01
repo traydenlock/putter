@@ -154,11 +154,6 @@ ironrdp-mstsgu = { version = "0.1", features = ["native-tls"], optional = true }
 # Pin native-tls to avoid Tlsv13 compile bug in 0.2.17
 native-tls = { workspace = true, optional = true }
 # `user` for `getuid`: the mc wrapper root must belong to this user (mc_ssh).
-nix = { workspace = true, features = ["fs", "net", "signal", "process", "user"] }
-# SCM_RIGHTS for the privileged bind helper: recvmsg hands back owned
-# descriptors, so the workspace's `unsafe_code = "deny"` holds. Already in the
-# tree through tempfile/xattr/zbus; only the `net` feature is new.
-rustix = { version = "1.1", features = ["net"] }
 # MPTCP (Multipath TCP) socket creation — safe API, no unsafe needed
 socket2 = { workspace = true }
 
@@ -180,7 +175,19 @@ security-framework = { version = "3.3", optional = true }
 # Secret Service (keyring) client. Gated to non-macOS so oo7 NEVER compiles on
 # macOS (which uses security-framework above). Used by the LibSecret/keyring
 # path in Part C.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["fs", "net", "signal", "process", "user"] }
+# SCM_RIGHTS for the privileged bind helper: recvmsg hands back owned
+# descriptors, so the workspace's `unsafe_code = "deny"` holds. Already in the
+# tree through tempfile/xattr/zbus; only the `net` feature is new.
+rustix = { version = "1.1", features = ["net"] }
+
+[target.'cfg(windows)'.dependencies]
+putter-os-sys = { path = "../putter-os-sys" }
+# The Windows Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"], optional = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 oo7 = { workspace = true, optional = true }
 # login1 and ScreenSaver signals for the `lock-events` feature. Gated to
 # non-macOS with it: neither D-Bus service exists there.
@@ -191,7 +198,7 @@ default = []
 # Domain-only builds should keep this crate usable without desktop/session
 # integration dependencies. Enable the following features only in crates that
 # embed clients or integrate with the host desktop keyring.
-system-keyring = ["dep:oo7", "dep:security-framework"]
+system-keyring = ["dep:oo7", "dep:security-framework", "dep:keyring"]
 vnc-embedded = ["dep:vnc-rs", "dep:zune-jpeg"]
 # web-embedded enables the embedded WebKitGTK 6.0 WebView for in-tab web browsing
 web-embedded = []

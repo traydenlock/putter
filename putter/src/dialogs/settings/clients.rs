@@ -246,12 +246,13 @@ fn detect_core_clients(refresh: bool) -> Vec<ClientInfo> {
 /// The label is `Default: <app>` for the system's `sftp://` handler and the
 /// app's name for a fallback, which tells the two apart without a new string.
 fn sftp_client() -> Option<(String, std::path::PathBuf, Option<String>)> {
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
-        let (name, path) = crate::sftp_opener::installed_client()?;
-        Some((name.clone(), path, Some(name)))
+        let client = crate::sftp_opener::installed_client()?;
+        let name = client.name.to_string();
+        Some((name.clone(), client.path, Some(name)))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     {
         use rustconn_core::sftp::SftpClientSource;
         let client = crate::sftp_linux::linux_client()?;

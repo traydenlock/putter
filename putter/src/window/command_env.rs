@@ -21,9 +21,8 @@
 //! session bus. The launched program's own argv is the user's choice and outside
 //! RustConn's control.
 
-use std::fs::OpenOptions;
+use crate::utils::private_file_options;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -97,10 +96,9 @@ impl EphemeralCommandEnv {
             .collect::<Option<_>>()?;
 
         let path = dir.join(format!("rustconn-cmdenv-{}", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
+        let mut file = private_file_options()
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&path)
             .map_err(|error| {
                 tracing::warn!(
@@ -204,10 +202,9 @@ impl EphemeralVvFile {
 
     fn write_in_dir(dir: &Path, contents: &str) -> Option<Self> {
         let path = dir.join(format!("rustconn-spice-{}.vv", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
+        let mut file = private_file_options()
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&path)
             .map_err(|error| {
                 tracing::warn!(
@@ -255,7 +252,7 @@ impl std::fmt::Debug for EphemeralVvFile {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

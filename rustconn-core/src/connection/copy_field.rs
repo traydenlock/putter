@@ -362,6 +362,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_ssh_command_quotes_what_the_shell_would_split() {
         let mut conn = ssh("host", 22);
@@ -372,6 +373,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_leading_dash_in_the_destination_cannot_become_an_ssh_option() {
         let host_first = ssh("-oProxyCommand=touch /tmp/x", 22);

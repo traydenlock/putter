@@ -166,6 +166,7 @@ pub async fn connect_mptcp_async(addr: SocketAddr) -> MptcpResult<tokio::net::Tc
     match socket.connect(&addr.into()) {
         Ok(()) => {}
         // EINPROGRESS (115 on Linux) means the non-blocking connect is in progress
+        #[cfg(unix)]
         Err(e) if e.raw_os_error() == Some(nix::libc::EINPROGRESS) => {}
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
         Err(e) => {

@@ -1039,24 +1039,31 @@ impl Protocols {
     }
     fn serial_page(&mut self, f: &mut Form) {
         let s = &mut self.serial;
-        f.group("Device", "Serial uses picocom as the terminal client. Ensure your user is in the 'dialout' group for device access.", |f| {
-            f.entry_hint("Device Path", "Path to the serial device", &mut s.device, "/dev/ttyUSB0");
+        let (about, example, arguments) = if cfg!(windows) {
+            ("Serial uses PuTTY's plink as the terminal client.", "COM3", "-v")
+        } else {
+            (
+                "Serial uses picocom as the terminal client. Ensure your user is in the 'dialout' group for device access.",
+                "/dev/ttyUSB0",
+                "--noreset --imap lfcrlf",
+            )
+        };
+        f.group("Device", about, |f| {
+            f.entry_hint("Device Path", "Path to the serial device", &mut s.device, example);
             let sub = match &self.devices {
+                None if cfg!(windows) => i18n("Scan for COM ports"),
                 None => i18n("Scan for ttyUSB, ttyACM, cu.* (macOS), and ttyS devices"),
                 Some(d) if d.is_empty() => i18n("No serial devices found"),
                 Some(d) => i18n_f("Found: {}", &[&d.join(", ")]),
             };
             if f.row_button("Auto-Detect", &sub, "Detect Devices") {
-                let names = std::fs::read_dir("/dev")
-                    .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
-                    .unwrap_or_default();
-                let found = rank_serial_devices(names);
+                let found = serial_devices();
                 if let Some(d) = found.first() {
                     s.device.clone_from(d);
                 }
                 self.devices = Some(found);
             }
-            f.entry_hint("Custom Arguments", "Additional picocom command-line arguments", &mut self.args[A_SERIAL], "--noreset --imap lfcrlf");
+            f.entry_hint("Custom Arguments", "Additional picocom command-line arguments", &mut self.args[A_SERIAL], arguments);
         });
         f.group("Line Parameters", "Standard serial line configuration (default: 115200 8N1)", |f| {
             f.pick("Baud Rate", "Communication speed in bits per second", &mut s.baud_rate, &named(SerialBaudRate::all(), SerialBaudRate::display_name));
@@ -1370,6 +1377,37 @@ fn key_label(k: &AgentKey) -> String {
     if short.is_empty() { k.key_type.clone() } else { format!("{short} ({})", k.key_type) }
 }
 
+/// The serial devices of this computer, best candidate first.
+fn serial_devices() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("reg")
+            .args(["query", r"HKLM\HARDWARE\DEVICEMAP\SERIALCOMM"])
+            .output();
+        com_ports(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
+    }
+    #[cfg(not(windows))]
+    {
+        let names = std::fs::read_dir("/dev")
+            .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        rank_serial_devices(names)
+    }
+}
+
+/// The ports in the output of `reg query`, the one added last first: that is
+/// the cable that was just plugged in.
+#[cfg(any(windows, test))]
+fn com_ports(output: &str) -> Vec<String> {
+    let mut ports: Vec<(u32, String)> = output
+        .lines()
+        .filter_map(|l| l.split_whitespace().last())
+        .filter_map(|p| Some((p.strip_prefix("COM")?.parse().ok()?, p.to_string())))
+        .collect();
+    ports.sort();
+    ports.into_iter().rev().map(|(_, p)| p).collect()
+}
+
 /// The serial devices among `names` (entries of `/dev`), best candidate first.
 ///
 /// USB adapters before built-in UARTs: a Linux machine typically exposes dozens
@@ -1396,4 +1434,15 @@ fn rank_serial_devices(names: impl IntoIterator<Item = String>) -> Vec<String> {
         .into_iter()
         .map(|(_, _, _, name)| format!("/dev/{name}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    #[test]
+    fn com_ports_are_read_from_the_registry() {
+        let out = "\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\Serial0    REG_SZ    COM1\r\n    \\Device\\VCP0    REG_SZ    COM10\r\n";
+        assert_eq!(super::com_ports(out), ["COM10", "COM1"]);
+    }
 }

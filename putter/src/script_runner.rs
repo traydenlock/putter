@@ -826,8 +826,7 @@ async fn run_sh(command: &str, timeout_ms: Option<u32>) -> Result<(i32, String),
     use std::process::Stdio;
     use tokio::process::Command;
 
-    let mut cmd = Command::new("sh");
-    cmd.arg("-c").arg(command);
+    let mut cmd = Command::from(rustconn_core::shell_command::command(command));
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

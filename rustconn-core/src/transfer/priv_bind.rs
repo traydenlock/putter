@@ -811,16 +811,31 @@ mod unix {
 #[cfg(unix)]
 pub use unix::{check_helper, request_bound_socket, serve_bind_request};
 
+/// Nothing to check: Windows lets every program use the low ports.
+///
+/// # Errors
+///
+/// Never.
 #[cfg(not(unix))]
 pub fn check_helper() -> Result<(), PrivBindError> {
     Ok(())
 }
 
+/// The helper that binds low ports exists on Unix only.
+///
+/// # Errors
+///
+/// Always [`PrivBindError::Unavailable`].
 #[cfg(not(unix))]
 pub fn request_bound_socket(_addr: SocketAddr) -> Result<std::net::UdpSocket, PrivBindError> {
     Err(PrivBindError::Unavailable)
 }
 
+/// The helper that binds low ports exists on Unix only.
+///
+/// # Errors
+///
+/// Always [`PrivBindError::Unavailable`].
 #[cfg(not(unix))]
 pub fn serve_bind_request(
     _socket_path: &std::path::Path,

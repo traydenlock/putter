@@ -8,7 +8,8 @@
 //!
 //! 1. Check `XKB_DEFAULT_LAYOUT` environment variable
 //! 2. Parse `localectl status` output, preferring `X11 Layout` over `VC Keymap`
-//! 3. Fall back to US English (`0x0409`)
+//! 3. On Windows and macOS, ask the system instead
+//! 4. Fall back to US English (`0x0409`)
 //!
 //! Both sources carry the full group list of a machine that toggles between
 //! layouts (`us,ua`), so each is walked in order rather than read as one name.
@@ -50,7 +51,17 @@ pub fn detect_keyboard_layout() -> u32 {
         return klid;
     }
 
-    // 2. localectl status
+    // 2. What Windows and macOS are set to
+    #[cfg(windows)]
+    if let Some(klid) = putter_os_sys::keyboard_layout() {
+        return klid;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(klid) = detect_from_macos() {
+        return klid;
+    }
+
+    // 3. localectl status
     let from_localectl = detect_from_localectl();
     if let Some(list) = from_localectl.as_deref()
         && let Some((name, klid)) = first_known_layout(list)
@@ -87,6 +98,55 @@ fn first_known_layout(list: &str) -> Option<(&str, u32)> {
     list.split(',')
         .map(str::trim)
         .find_map(|name| xkb_name_to_klid(name).map(|klid| (name, klid)))
+}
+
+/// Reads the input source that is chosen in macOS.
+#[cfg(target_os = "macos")]
+fn detect_from_macos() -> Option<u32> {
+    let output = Command::new("defaults")
+        .args(["read", "com.apple.HIToolbox", "AppleSelectedInputSources"])
+        .output()
+        .ok()?;
+    macos_layout_to_klid(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The layout named in the output of `defaults`.
+#[cfg(any(target_os = "macos", test))]
+fn macos_layout_to_klid(output: &str) -> Option<u32> {
+    const LAYOUTS: &[(&str, &str)] = &[
+        ("U.S", "us"),
+        ("US", "us"),
+        ("ABC", "us"),
+        ("British", "gb"),
+        ("German", "de"),
+        ("Austrian", "de"),
+        ("Swiss", "ch"),
+        ("French", "fr"),
+        ("Belgian", "be"),
+        ("Spanish", "es"),
+        ("Italian", "it"),
+        ("Portuguese", "pt"),
+        ("Brazilian", "br"),
+        ("Dutch", "nl"),
+        ("Danish", "dk"),
+        ("Norwegian", "no"),
+        ("Swedish", "se"),
+        ("Finnish", "fi"),
+        ("Polish", "pl"),
+        ("Czech", "cz"),
+        ("Hungarian", "hu"),
+        ("Russian", "ru"),
+        ("Ukrainian", "ua"),
+        ("Turkish", "tr"),
+        ("Greek", "gr"),
+    ];
+    let name = output
+        .lines()
+        .find_map(|line| line.split_once("\"KeyboardLayout Name\" = "))?
+        .1
+        .trim_matches([';', '"', ' ']);
+    let (_, xkb) = LAYOUTS.iter().find(|(start, _)| name.starts_with(start))?;
+    xkb_name_to_klid(xkb)
 }
 
 /// Reads `localectl status` and returns the layout list it reports.
@@ -207,6 +267,16 @@ pub fn xkb_name_to_klid(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_macos_input_source_is_read() {
+        let german =
+            "(\n {\n \"KeyboardLayout ID\" = 3;\n \"KeyboardLayout Name\" = German;\n }\n)";
+        assert_eq!(macos_layout_to_klid(german), Some(0x0407));
+        let us = "\"KeyboardLayout Name\" = \"U.S.\";";
+        assert_eq!(macos_layout_to_klid(us), Some(LAYOUT_US_ENGLISH));
+        assert_eq!(macos_layout_to_klid("()"), None);
+    }
 
     #[test]
     fn test_xkb_name_to_klid_common_layouts() {

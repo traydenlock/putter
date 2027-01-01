@@ -1333,6 +1333,7 @@ impl SecretBackendType {
         match self {
             Self::KeePassXc => "KeePassXC",
             Self::KdbxFile => "KDBX file",
+            Self::LibSecret if cfg!(windows) => "Windows Credential Manager",
             Self::LibSecret => "libsecret",
             Self::Bitwarden => "Bitwarden",
             Self::OnePassword => "1Password",

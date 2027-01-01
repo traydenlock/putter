@@ -473,6 +473,7 @@ mod tests {
     }
 
     /// `Exec=rustconn %U` passes a file manager's files as `file://` URLs.
+    #[cfg(unix)]
     #[test]
     fn a_file_url_is_the_file_it_names() {
         assert_eq!(

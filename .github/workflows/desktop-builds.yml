@@ -1,0 +1,111 @@
+# Tests Putter on Windows and macOS and packs it for both. The packages are
+# under "Artifacts" on the page of each run.
+name: Windows and macOS builds
+on:
+  push:
+    branches: [main, claude/project-thread-2no32f]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Build
+        run: cargo test --locked --no-run -p putter -p putter-os-sys -p rustconn-core
+      - name: Test the application
+        run: cargo test --locked -p putter -p putter-os-sys --no-fail-fast -- --test-threads 2
+      - name: Test the engine
+        if: always()
+        run: cargo test --locked -p rustconn-core --lib --features system-keyring,rdp-embedded,vnc-embedded --no-fail-fast
+      - name: Test logins against a real SSH server
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          }
+          Start-Service sshd
+          $password = "Pt-$([guid]::NewGuid())"
+          Write-Output "::add-mask::$password"
+          New-LocalUser sshtest -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember Users sshtest
+          $groups = Select-String -Path C:\ProgramData\ssh\sshd_config -Pattern '^AllowGroups'
+          if ($groups) {
+            Write-Output $groups.Line
+            Add-LocalGroupMember 'OpenSSH Users' sshtest -ErrorAction SilentlyContinue
+          }
+          $env:PUTTER_TEST_SSH = "sshtest:$password"
+          cargo build --locked -p rustconn-cli
+          cargo test --locked -p rustconn-core --test windows_ssh --no-run
+          Get-ChildItem target\debug -Recurse -Filter windows_ssh*.exe |
+            ForEach-Object { Copy-Item target\debug\rustconn-cli.exe (Join-Path $_.DirectoryName putter-cli.exe) }
+          cargo test --locked -p rustconn-core --test windows_ssh -- --test-threads 1
+          exit $LASTEXITCODE
+  windows:
+    runs-on: windows-2025
+    env:
+      # Everything in the program itself, so that it needs no runtime package.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo build --locked --release -p putter -p rustconn-cli
+      - name: Pack
+        run: |
+          pip install polib
+          [ -e "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
+          packaging/windows/build.sh dist
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Putter-Windows
+          path: dist/*
+      - name: Install and start it
+        shell: pwsh
+        run: packaging/windows/smoke-test.ps1 dist
+  macos:
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: >-
+          cargo build --locked --release -p putter -p rustconn-cli
+          --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Pack
+        run: |
+          python3 -m venv /tmp/py && . /tmp/py/bin/activate && pip install polib
+          packaging/macos/build.sh dist target/aarch64-apple-darwin/release target/x86_64-apple-darwin/release
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Putter-macOS
+          path: dist/*
+      - name: Start it
+        run: packaging/macos/smoke-test.sh dist

@@ -24,6 +24,8 @@ pub enum HostOs {
     Linux,
     /// macOS.
     MacOs,
+    /// Windows.
+    Windows,
 }
 
 /// CPU architecture of the host, for native managed-install availability.
@@ -79,6 +81,8 @@ impl HostInfo {
         };
         let os = if cfg!(target_os = "macos") {
             HostOs::MacOs
+        } else if cfg!(windows) {
+            HostOs::Windows
         } else {
             HostOs::Linux
         };
@@ -94,6 +98,7 @@ impl HostInfo {
                 .iter()
                 .any(|path| Path::new(path).is_file())
                 .then_some(PackageManager::Brew),
+            (SandboxKind::None, HostOs::Windows) => Some(PackageManager::Winget),
             // The sandbox's own os-release describes the runtime, not the host.
             (SandboxKind::None, HostOs::Linux) => os_release
                 .as_deref()
@@ -191,7 +196,7 @@ fn native_managed(id: &str, host: HostInfo) -> bool {
     }
     let os = match host.os {
         HostOs::Linux => crate::cli_download::NativeOs::Linux,
-        HostOs::MacOs => return false,
+        HostOs::MacOs | HostOs::Windows => return false,
     };
     let arch = match host.arch {
         HostArch::X86_64 => crate::cli_download::NativeArch::X86_64,
@@ -245,6 +250,9 @@ pub fn install_plan(id: &str, host: &HostInfo) -> Option<InstallPlan> {
 }
 
 fn commands_for(spec: &ComponentSpec, host: HostInfo) -> Vec<PackageCommand> {
+    if host.os == HostOs::Windows {
+        return windows_command(spec.id).into_iter().collect();
+    }
     let platform = platform_of(host);
     spec.install
         .iter()
@@ -262,15 +270,48 @@ fn commands_for(spec: &ComponentSpec, host: HostInfo) -> Vec<PackageCommand> {
         .collect()
 }
 
+/// How to install a component with the Windows Package Manager.
+fn windows_command(id: &str) -> Option<PackageCommand> {
+    let command = match id {
+        "ssh" => "winget install --id Microsoft.OpenSSH.Preview",
+        "telnet" | "picocom" => "winget install --id PuTTY.PuTTY",
+        "spice" => "winget install --id RedHat.VirtViewer",
+        "aws" => "winget install --id Amazon.AWSCLI",
+        "session-manager-plugin" => "winget install --id Amazon.SessionManagerPlugin",
+        "gcloud" => "winget install --id Google.CloudSDK",
+        "az" => "winget install --id Microsoft.AzureCLI",
+        "cloudflared" => "winget install --id Cloudflare.cloudflared",
+        "tailscale" => "winget install --id Tailscale.Tailscale",
+        "kubectl" => "winget install --id Kubernetes.kubectl",
+        "bw" => "winget install --id Bitwarden.CLI",
+        "op" => "winget install --id AgileBits.1Password.CLI",
+        "keepassxc" => "winget install --id KeePassXCTeam.KeePassXC",
+        _ => return None,
+    };
+    Some(PackageCommand {
+        manager: PackageManager::Winget,
+        command,
+    })
+}
+
 const fn platform_of(host: HostInfo) -> InstallPlatform {
     match host.os {
         HostOs::Linux => InstallPlatform::Linux,
         HostOs::MacOs => InstallPlatform::MacOs,
+        HostOs::Windows => InstallPlatform::Any,
     }
 }
 
 fn note_for(spec: &ComponentSpec, host: HostInfo) -> String {
     let name = spec.name;
+    if host.os == HostOs::Windows {
+        return match spec.id {
+            "mosh" | "waypipe" | "mc" | "quicssh" | "pass" => {
+                format!("{name} does not run on Windows.")
+            }
+            _ => format!("Install {name} and make sure that its folder is in PATH."),
+        };
+    }
     match host.sandbox {
         SandboxKind::Flatpak | SandboxKind::Snap => {
             if in_app_download(spec.id, host) {
@@ -612,11 +653,7 @@ mod tests {
             }
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        for manifest in [
-            "packaging/flatpak/io.github.totoshko88.RustConn.yml",
-            "packaging/flatpak/io.github.totoshko88.RustConn.local.yml",
-            "packaging/flathub/io.github.totoshko88.RustConn.yml",
-        ] {
+        for manifest in ["packaging/flatpak/dev.putter.Putter.yml"] {
             let text = std::fs::read_to_string(root.join(manifest)).expect("readable manifest");
             let yaml: serde_yaml::Value = serde_yaml::from_str(&text).expect("valid YAML");
             let mut modules = Vec::new();
@@ -627,19 +664,13 @@ mod tests {
                     .copied()
                     .find(|m| m.get("name").and_then(serde_yaml::Value::as_str) == Some(name))
             };
-            let inetutils =
-                named("inetutils").unwrap_or_else(|| panic!("{manifest} builds no inetutils"));
-            let opts: Vec<&str> = inetutils
+            let telnet = named("telnet").unwrap_or_else(|| panic!("{manifest} builds no telnet"));
+            let opts: Vec<&str> = telnet
                 .get("config-opts")
                 .and_then(serde_yaml::Value::as_sequence)
                 .map(|opts| opts.iter().filter_map(serde_yaml::Value::as_str).collect())
                 .unwrap_or_default();
-            for off in ["--disable-telnet", "--disable-clients"] {
-                assert!(
-                    !opts.contains(&off),
-                    "{manifest}: inetutils is built with {off}"
-                );
-            }
+            assert!(opts.contains(&"--enable-telnet"), "{manifest}: {opts:?}");
             assert!(named("mosh").is_none(), "{manifest} builds mosh");
         }
     }
@@ -887,7 +918,7 @@ mod tests {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        for dir in ["rustconn/src", "rustconn-core/src"] {
+        for dir in ["putter/src", "rustconn-core/src"] {
             rust_files(&root.join(dir), &mut files);
         }
         assert!(files.len() > 100, "found the sources ({})", files.len());

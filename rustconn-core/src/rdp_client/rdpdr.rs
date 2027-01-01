@@ -13,7 +13,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
@@ -570,7 +569,7 @@ impl RustConnRdpdrBackend {
             match &metadata {
                 Ok(m) if m.is_dir() => {
                     // Directory exists, open it
-                    if let Ok(file) = OpenOptions::new().read(true).open(&path) {
+                    if let Ok(file) = share_options().read(true).open(&path) {
                         self.file_handles.insert(file_id, file);
                         self.file_paths.insert(file_id, path);
                         self.file_device_map.insert(file_id, device_id);
@@ -604,7 +603,7 @@ impl RustConnRdpdrBackend {
                     if (req.create_disposition == CreateDisposition::FILE_CREATE
                         || req.create_disposition == CreateDisposition::FILE_OPEN_IF)
                         && std::fs::create_dir_all(&path).is_ok()
-                        && let Ok(file) = OpenOptions::new().read(true).open(&path)
+                        && let Ok(file) = share_options().read(true).open(&path)
                     {
                         self.file_handles.insert(file_id, file);
                         self.file_paths.insert(file_id, path);
@@ -636,7 +635,7 @@ impl RustConnRdpdrBackend {
         );
 
         // Handle file creation/opening
-        let mut opts = OpenOptions::new();
+        let mut opts = share_options();
         match req.create_disposition {
             CreateDisposition::FILE_OPEN => {
                 opts.read(true).write(wants_write);
@@ -670,7 +669,7 @@ impl RustConnRdpdrBackend {
                      (file may be read-only on disk): {}",
                     path, e
                 );
-                OpenOptions::new().read(true).open(&path)
+                share_options().read(true).open(&path)
             } else {
                 Err(e)
             }
@@ -909,18 +908,18 @@ impl RustConnRdpdrBackend {
         let buffer = match req.file_info_class_lvl {
             FileInformationClassLevel::FILE_BASIC_INFORMATION => {
                 Some(FileInformationClass::Basic(FileBasicInformation {
-                    creation_time: unix_to_filetime(meta.ctime()),
-                    last_access_time: unix_to_filetime(meta.atime()),
-                    last_write_time: unix_to_filetime(meta.mtime()),
-                    change_time: unix_to_filetime(meta.ctime()),
+                    creation_time: changed_filetime(&meta),
+                    last_access_time: accessed_filetime(&meta),
+                    last_write_time: written_filetime(&meta),
+                    change_time: changed_filetime(&meta),
                     file_attributes: file_attrs,
                 }))
             }
             FileInformationClassLevel::FILE_STANDARD_INFORMATION => {
                 Some(FileInformationClass::Standard(FileStandardInformation {
-                    allocation_size: meta.size() as i64,
-                    end_of_file: meta.size() as i64,
-                    number_of_links: meta.nlink() as u32,
+                    allocation_size: meta.len() as i64,
+                    end_of_file: meta.len() as i64,
+                    number_of_links: link_count(&meta),
                     delete_pending: Boolean::False,
                     directory: if meta.is_dir() {
                         Boolean::True
@@ -1275,6 +1274,26 @@ impl RustConnRdpdrBackend {
     /// permissions would surprise the user with mode changes on their files.
     /// Reporting failure here would break copying *into* a share, since
     /// Windows stamps the destination once the data is written.
+    fn apply_times(&self, file_id: u32, basic: &FileBasicInformation) -> NtStatus {
+        let Some(file) = self.file_handles.get(&file_id) else {
+            warn!("Set basic information requested for unknown file_id {file_id}");
+            return NtStatus::NO_SUCH_FILE;
+        };
+
+        #[cfg(windows)]
+        if let Err(e) =
+            putter_os_sys::set_file_times(file, basic.last_access_time, basic.last_write_time)
+        {
+            warn!("Failed to set timestamps for file_id {file_id}: {e}");
+        }
+
+        #[cfg(unix)]
+        Self::apply_unix_times(file, file_id, basic);
+
+        NtStatus::SUCCESS
+    }
+
+    #[cfg(unix)]
     #[cfg_attr(
         target_pointer_width = "64",
         expect(
@@ -1282,14 +1301,9 @@ impl RustConnRdpdrBackend {
             reason = "libc::UTIME_OMIT is c_long: i64 on 64-bit targets, i32 on 32-bit ones"
         )
     )]
-    fn apply_times(&self, file_id: u32, basic: &FileBasicInformation) -> NtStatus {
+    fn apply_unix_times(file: &File, file_id: u32, basic: &FileBasicInformation) {
         use nix::sys::stat::futimens;
         use nix::sys::time::TimeSpec;
-
-        let Some(file) = self.file_handles.get(&file_id) else {
-            warn!("Set basic information requested for unknown file_id {file_id}");
-            return NtStatus::NO_SUCH_FILE;
-        };
 
         // `UTIME_OMIT` leaves the corresponding timestamp untouched.
         let omit = TimeSpec::new(0, i64::from(nix::libc::UTIME_OMIT));
@@ -1305,8 +1319,6 @@ impl RustConnRdpdrBackend {
             // stale, and failing the IRP would abort the whole copy.
             warn!("Failed to set timestamps for file_id {file_id}: {e}");
         }
-
-        NtStatus::SUCCESS
     }
 
     /// Handles directory change notification requests
@@ -1459,17 +1471,76 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
     previous[value.len()]
 }
 
+/// The times and link count of a file, as RDP wants them.
+#[cfg(unix)]
+mod file_facts {
+    use std::fs::Metadata;
+    use std::os::unix::fs::MetadataExt;
+
+    use super::unix_to_filetime;
+
+    pub(super) fn changed_filetime(m: &Metadata) -> i64 {
+        unix_to_filetime(m.ctime())
+    }
+    pub(super) fn accessed_filetime(m: &Metadata) -> i64 {
+        unix_to_filetime(m.atime())
+    }
+    pub(super) fn written_filetime(m: &Metadata) -> i64 {
+        unix_to_filetime(m.mtime())
+    }
+    #[expect(
+        clippy::allow_attributes,
+        reason = "nlink is u16 on macOS and u64 on Linux, so the cast is not always narrowing"
+    )]
+    #[allow(clippy::unnecessary_cast, clippy::cast_lossless, reason = "see above")]
+    pub(super) fn link_count(m: &Metadata) -> u32 {
+        m.nlink() as u32
+    }
+}
+
+/// Windows already counts in file times. It has no cheap link count.
+#[cfg(windows)]
+mod file_facts {
+    use std::fs::Metadata;
+    use std::os::windows::fs::MetadataExt;
+
+    pub(super) fn changed_filetime(m: &Metadata) -> i64 {
+        m.creation_time() as i64
+    }
+    pub(super) fn accessed_filetime(m: &Metadata) -> i64 {
+        m.last_access_time() as i64
+    }
+    pub(super) fn written_filetime(m: &Metadata) -> i64 {
+        m.last_write_time() as i64
+    }
+    pub(super) fn link_count(_: &Metadata) -> u32 {
+        1
+    }
+}
+
+use file_facts::{accessed_filetime, changed_filetime, link_count, written_filetime};
+
+/// Options to open something in the share, which may be a folder.
+fn share_options() -> OpenOptions {
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "changed on Windows"))]
+    let mut options = OpenOptions::new();
+    // Windows opens a folder only with FILE_FLAG_BACKUP_SEMANTICS.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0200_0000);
+    options
+}
+
 /// Builds the exact directory information class requested by the server.
 fn directory_information(
     level: &FileInformationClassLevel,
     metadata: &std::fs::Metadata,
     file_name: String,
 ) -> Option<FileInformationClass> {
-    let creation_time = unix_to_filetime(metadata.ctime());
-    let last_access_time = unix_to_filetime(metadata.atime());
-    let last_write_time = unix_to_filetime(metadata.mtime());
-    let change_time = unix_to_filetime(metadata.ctime());
-    let file_size = i64::try_from(metadata.size()).unwrap_or(i64::MAX);
+    let creation_time = changed_filetime(metadata);
+    let last_access_time = accessed_filetime(metadata);
+    let last_write_time = written_filetime(metadata);
+    let change_time = changed_filetime(metadata);
+    let file_size = i64::try_from(metadata.len()).unwrap_or(i64::MAX);
     let attributes = get_file_attributes(metadata, &file_name);
 
     if level == &FileInformationClassLevel::FILE_DIRECTORY_INFORMATION {
@@ -1530,6 +1601,7 @@ fn directory_information(
         reason = "statvfs values are u64 on 64-bit targets; conversions preserve 32-bit portability"
     )
 )]
+#[cfg(unix)]
 fn get_disk_stats(path: &str) -> (i64, i64) {
     const ALLOC_UNIT_BYTES: u64 = 4096; // 8 sectors × 512 bytes
 
@@ -1552,6 +1624,14 @@ fn get_disk_stats(path: &str) -> (i64, i64) {
             (1_000_000, 500_000)
         }
     }
+}
+
+/// Returns (total_alloc_units, available_alloc_units) for the disk that holds `path`.
+#[cfg(windows)]
+fn get_disk_stats(path: &str) -> (i64, i64) {
+    putter_os_sys::disk_space(Path::new(path)).map_or((1_000_000, 500_000), |(total, free)| {
+        ((total / 4096) as i64, (free / 4096) as i64)
+    })
 }
 
 /// Maps a filesystem error onto the closest NTSTATUS.
@@ -2301,6 +2381,7 @@ mod drive_io_tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn share_paths_reject_parent_traversal_and_symlinks() {
         let share = tempfile::tempdir().expect("share");

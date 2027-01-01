@@ -4,7 +4,7 @@ pub(crate) mod command_env;
 pub(crate) mod copy_field_actions;
 mod credentials;
 pub(crate) mod group_broadcast;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod flatpak_stub;
 mod key_unlock;
 mod local_shell;

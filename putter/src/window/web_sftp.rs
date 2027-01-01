@@ -1359,35 +1359,20 @@ impl MainWindow {
     /// Flatpak `xdg-open`, which GIO inside the sandbox cannot second-guess
     /// (see `sftp_linux::linux_client`).
     ///
-    /// On macOS: the app registered for `sftp://` when it is a file-transfer
-    /// client, else FileZilla (see `sftp_opener`). Returns `false`
+    /// On macOS and Windows: the first known one that is installed (see
+    /// `sftp_opener`). Returns `false`
     /// when nothing was started, so the caller can say so.
     pub(crate) fn sftp_launch_file_manager(uri: &str, agent_socket: Option<&str>) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         {
-            use crate::sftp_opener::SftpOpener;
-            let mut cmd = match crate::sftp_opener::choose(uri) {
-                // A registered client such as Cyberduck or Transmit.
-                SftpOpener::Registered => {
-                    let mut cmd = std::process::Command::new("open");
-                    cmd.arg(uri);
-                    cmd
-                }
-                // Run directly rather than through `open -a … --args`, which
-                // drops the arguments when FileZilla is already running.
-                SftpOpener::FileZilla(exe) => {
-                    let mut cmd = std::process::Command::new(exe);
-                    cmd.arg(uri);
-                    cmd
-                }
-                SftpOpener::None => {
-                    tracing::warn!(%uri, "No app to open the SFTP URI");
-                    return false;
-                }
+            let Some(client) = crate::sftp_opener::installed_client() else {
+                tracing::warn!(%uri, "No app to open the SFTP URI");
+                return false;
             };
+            let mut cmd = client.command(uri);
             rustconn_core::sftp::apply_agent_env_with_overrides(&mut cmd, agent_socket, None);
             if cmd.spawn().is_ok() {
-                tracing::info!(%uri, program = ?cmd.get_program(), "Launched SFTP client");
+                tracing::info!(%uri, program = client.name, "Launched SFTP client");
                 return true;
             }
             tracing::warn!(%uri, "SFTP client failed to start");
@@ -1396,7 +1381,7 @@ impl MainWindow {
 
         // Linux: the system default, started directly so it inherits the
         // ssh-agent socket (see `sftp_linux::linux_client`).
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         {
             let Some(client) = crate::sftp_linux::linux_client() else {
                 tracing::warn!(%uri, "No SFTP client found for the URI");

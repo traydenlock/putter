@@ -103,6 +103,10 @@ fn host_digest(host: &str, port: u16) -> String {
 /// (issue #239).
 #[must_use]
 pub fn ssh_control_path(host: &str, port: u16) -> String {
+    // OpenSSH for Windows cannot share a connection. `none` turns it off.
+    if cfg!(windows) {
+        return "none".to_owned();
+    }
     control_path_in(&control_socket_dir(), host, port)
 }
 
@@ -151,6 +155,9 @@ fn control_path_in(dir: &str, host: &str, port: u16) -> String {
 /// `bypasses_direct_probe` connections already skip safely.
 #[must_use]
 pub fn control_socket_present(host: &str, port: u16) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
     let control_path = ssh_control_path(host, port);
     let prefix = control_path.replace("-%r", "-");
     socket_with_prefix_exists(&prefix)
@@ -222,6 +229,9 @@ fn glob_socket_exists(prefix: &str) -> bool {
 /// Called when the last session to a host is closed or on application exit.
 /// Errors are logged but not propagated (best-effort cleanup).
 pub async fn close_control_socket(host: &str, port: u16, username: Option<&str>) {
+    if cfg!(windows) {
+        return;
+    }
     let control_path = ssh_control_path(host, port);
 
     let mut cmd = Command::new("ssh");
@@ -269,6 +279,9 @@ pub async fn close_control_socket(host: &str, port: u16, username: Option<&str>)
 ///
 /// Errors are logged but not propagated (best-effort cleanup).
 pub async fn close_all_control_sockets() {
+    if cfg!(windows) {
+        return;
+    }
     let dir = control_socket_dir();
 
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -375,6 +388,9 @@ pub async fn close_all_control_sockets() {
 /// # Returns
 /// The number of stale sockets that were removed.
 pub async fn close_dead_control_sockets() -> u32 {
+    if cfg!(windows) {
+        return 0;
+    }
     let dir = control_socket_dir();
 
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -578,6 +594,9 @@ impl LogOnce {
 /// Polls for up to 5 seconds (50 × 100ms) checking if any socket file
 /// matching the control path pattern exists. Returns `true` if found.
 async fn wait_for_control_socket(control_path: &str) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
     let socket_prefix = control_path.replace("-%r", "-");
     for _ in 0..50 {
         if std::path::Path::new(control_path).exists() || glob_socket_exists(&socket_prefix) {
@@ -754,8 +773,7 @@ async fn run_ssh_command(
         // the password from the owner-only secret file. The env carries
         // only that file's path, never the password. DISPLAY must be set
         // (even empty) and SSH_ASKPASS_REQUIRE=force skips the TTY check.
-        cmd.env("SSH_ASKPASS", &script.script);
-        cmd.env("SSH_ASKPASS_REQUIRE", "force");
+        cmd.envs(crate::askpass_program::vars(&script.script));
         cmd.env(
             crate::ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR,
             &script.secret_file,

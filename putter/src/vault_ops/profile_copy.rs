@@ -38,12 +38,17 @@ pub fn settings_for_profile(
 }
 
 pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> Option<bool> {
-    use std::os::unix::fs::MetadataExt;
     if a == b {
         return Some(true);
     }
-    let (a, b) = (a.metadata().ok()?, b.metadata().ok()?);
-    Some(a.dev() == b.dev() && a.ino() == b.ino())
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (a, b) = (a.metadata().ok()?, b.metadata().ok()?);
+        Some(a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(not(unix))]
+    same_file::is_same_file(a, b).ok()
 }
 /// Whether two store addresses with the same lookup key identify one record.
 /// `None` means the backend does not expose enough identity to decide safely.

@@ -115,6 +115,9 @@ fn kill_registered_tunnels() {
         .map(|mut live| std::mem::take(&mut *live))
         .unwrap_or_default();
     for (pid, files) in drained {
+        #[cfg(windows)]
+        let _ = putter_os_sys::kill_process(pid);
+        #[cfg(unix)]
         if let Ok(raw) = i32::try_from(pid) {
             let _ = nix::sys::signal::kill(
                 nix::unistd::Pid::from_raw(raw),
@@ -340,6 +343,10 @@ pub(crate) const TUNNEL_ASKPASS_ENV_VAR: &str = "_RC_TUN_PW_FILE";
 ///
 /// Returns a human-readable error string on failure.
 pub(crate) fn create_tunnel_askpass_script() -> Result<std::path::PathBuf, String> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Any;
+        return Ok(crate::askpass_program::helper(TUNNEL_ASKPASS_ENV_VAR, kind));
+    }
     // Read the secret from the owner-only file whose path the env var carries,
     // rather than echoing the env value directly — the env is visible in
     // `/proc/<pid>/environ`, the file is not. Mirrors the target/jump-host
@@ -366,6 +373,10 @@ pub(crate) fn create_tunnel_askpass_script() -> Result<std::path::PathBuf, Strin
 ///
 /// Returns a human-readable error string on failure.
 pub(crate) fn create_one_shot_askpass_script() -> Result<std::path::PathBuf, String> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Once;
+        return Ok(crate::askpass_program::helper(TUNNEL_ASKPASS_ENV_VAR, kind));
+    }
     write_askpass_script(&format!(
         "#!/bin/sh\n\
          secret_file=\"${{{TUNNEL_ASKPASS_ENV_VAR}}}\"\n\
@@ -745,7 +756,11 @@ const SSH_VALUE_FLAGS: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 /// ends the cluster and takes the rest of the argument, or the next one, as
 /// that value.
 fn args_route(args: &[String]) -> ArgsRoute {
-    let boundary = format!("env {}=", crate::ssh_askpass::TARGET_PASSWORD_ENV);
+    let boundary = format!(
+        "{} {}=",
+        env_command(),
+        crate::ssh_askpass::TARGET_PASSWORD_ENV
+    );
     let mut route = ArgsRoute::Unset;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -916,8 +931,7 @@ fn spawn_tunnel(
     cmd.args(&args);
 
     if let (Some(script_path), Some(secret_path)) = (&askpass_script_path, &secret_file_path) {
-        cmd.env("SSH_ASKPASS", script_path);
-        cmd.env("SSH_ASKPASS_REQUIRE", "force");
+        cmd.envs(crate::askpass_program::vars(script_path));
         cmd.env(TUNNEL_ASKPASS_ENV_VAR, secret_path);
         // Ensure DISPLAY is set so SSH considers ASKPASS
         if std::env::var("DISPLAY").is_err() {
@@ -1202,7 +1216,13 @@ pub const QUIC_SSH_PROXY_COMMAND: &str = "quicssh client --addr %h:%p";
 /// The brackets let `%h` be an IPv6 address, and OpenSSH takes them around a name
 /// too. The quotes are for the shell that runs the command, where `[...]` is a
 /// pattern.
-pub(crate) const PROXY_STDIO_FORWARD: &str = "'[%h]:%p'";
+///
+/// On Windows `ssh` starts the command without a shell.
+pub(crate) const PROXY_STDIO_FORWARD: &str = if cfg!(windows) {
+    "[%h]:%p"
+} else {
+    "'[%h]:%p'"
+};
 
 /// The `ProxyCommand=<inner>` option for an `ssh` that itself runs inside a
 /// `ProxyCommand`.
@@ -1213,10 +1233,7 @@ pub(crate) const PROXY_STDIO_FORWARD: &str = "'[%h]:%p'";
 /// of to the nearer one.
 #[must_use]
 pub(crate) fn nested_proxy_command_option(inner: &str) -> String {
-    format!(
-        "ProxyCommand={}",
-        shell_single_quote(&inner.replace('%', "%%"))
-    )
+    format!("ProxyCommand={}", proxy_quote(&inner.replace('%', "%%")))
 }
 
 /// Splits a hop `[user@]host[:port]` into user, host and port.
@@ -1291,11 +1308,7 @@ pub fn shell_word(s: &str) -> String {
                     '@' | ':' | '.' | '/' | '-' | '_' | '%' | ',' | '=' | '+' | '[' | ']'
                 )
         });
-    if bare {
-        s.to_string()
-    } else {
-        shell_single_quote(s)
-    }
+    if bare { s.to_string() } else { proxy_quote(s) }
 }
 
 /// Single-quotes `s` for safe embedding inside a `sh -c` `ProxyCommand`,
@@ -1307,6 +1320,27 @@ pub fn shell_word(s: &str) -> String {
 #[must_use]
 pub fn shell_single_quote(s: &str) -> String {
     crate::shell_escape::escape_path(s)
+}
+
+/// `s` as one quoted word of a `ProxyCommand` on this system.
+fn proxy_quote(s: &str) -> String {
+    if cfg!(windows) {
+        // No shell there: the program takes its command line apart itself.
+        crate::askpass_program::quote(s)
+    } else {
+        shell_single_quote(s)
+    }
+}
+
+/// The `ssh` that a `ProxyCommand` starts with. On Windows it needs its full
+/// path, as no shell looks it up.
+pub(crate) fn proxy_ssh() -> String {
+    if cfg!(windows)
+        && let Some(ssh) = crate::which::find_in_path("ssh")
+    {
+        return shell_word(&ssh.to_string_lossy().replace('\\', "/"));
+    }
+    "ssh".to_string()
 }
 
 /// Joins an `argv` array into one shell-safe line for a human-readable echo.
@@ -1325,7 +1359,7 @@ pub fn format_argv_for_display(argv: &[String]) -> String {
     argv.iter()
         .map(|arg| {
             if arg.is_empty() || arg.chars().any(is_shell_unsafe_char) {
-                shell_single_quote(arg)
+                proxy_quote(arg)
             } else {
                 arg.clone()
             }
@@ -1674,6 +1708,13 @@ pub fn target_password_askpass_allowed(config: &SshConfig, has_resolved_identity
 pub fn user_known_hosts_option(path: &std::path::Path) -> Option<String> {
     let option = path
         .to_str()
+        .map(|path| {
+            if cfg!(windows) {
+                path.replace('\\', "/")
+            } else {
+                path.to_owned()
+            }
+        })
         .filter(|path| !path.contains(['"', '\\']) && !path.contains("${"))
         .map(|path| path.replace('%', "%%"))
         .map(|path| {
@@ -1831,9 +1872,20 @@ fn build_nested_proxy_command_inner(
         _ if isolate_outer_askpass => askpass_disabled_proxy_prefix(hop_scope.1),
         _ => Vec::new(),
     };
+    let helpers = askpass_scripts.iter().enumerate().skip(1);
+    keep_deeper_passwords(
+        &mut parts,
+        helpers
+            .filter(|(_, script)| script.is_some())
+            .map(|(index, _)| hop_scope.0 + index),
+    );
 
     parts.extend([
-        "ssh".to_string(),
+        if parts.is_empty() {
+            proxy_ssh()
+        } else {
+            "ssh".to_string()
+        },
         "-W".to_string(),
         PROXY_STDIO_FORWARD.to_string(),
     ]);
@@ -1916,7 +1968,7 @@ fn build_nested_proxy_command_inner(
 #[must_use]
 pub fn askpass_disabled_proxy_prefix(hop_count: usize) -> Vec<String> {
     let mut prefix = vec![
-        "env".to_string(),
+        env_command(),
         format!("{}=", crate::ssh_askpass::TARGET_PASSWORD_ENV),
     ];
     prefix.extend((0..hop_count).map(|index| format!("{}=", jump_host_pw_env_name(index))));
@@ -1949,7 +2001,7 @@ pub fn askpass_proxy_prefix(
     hop_count: usize,
 ) -> Vec<String> {
     let mut prefix = vec![
-        "env".to_string(),
+        env_command(),
         format!("{}=", crate::ssh_askpass::TARGET_PASSWORD_ENV),
     ];
     prefix.extend(
@@ -1957,9 +2009,42 @@ pub fn askpass_proxy_prefix(
             .filter(|index| *index != active_hop_index)
             .map(|index| format!("{}=", jump_host_pw_env_name(index))),
     );
-    prefix.push(format!("SSH_ASKPASS={}", askpass_script.display()));
+    let askpass = format!("SSH_ASKPASS={}", askpass_script.display());
+    prefix.push(if cfg!(windows) {
+        proxy_quote(&askpass)
+    } else {
+        askpass
+    });
     prefix.push("SSH_ASKPASS_REQUIRE=force".to_string());
     prefix
+}
+
+/// Leaves the secret files of `deeper_hops` in the environment of a hop whose
+/// `prefix` clears them.
+///
+/// A deeper hop's `ssh` is started by this hop's `ssh`, so it inherits what is
+/// left here: a cleared path never reached the helper that needs it, and a
+/// chain with a second password ended in `Permission denied`. This hop's own
+/// helper reads its own variable only.
+pub(crate) fn keep_deeper_passwords(
+    prefix: &mut Vec<String>,
+    deeper_hops: impl Iterator<Item = usize>,
+) {
+    for index in deeper_hops {
+        let cleared = format!("{}=", jump_host_pw_env_name(index));
+        prefix.retain(|token| *token != cleared);
+    }
+}
+
+/// `env`, or what stands in for it on Windows.
+fn env_command() -> String {
+    if cfg!(windows) {
+        let cli = crate::askpass_program::cli();
+        let env = crate::askpass_program::ENV_COMMAND;
+        format!("{} {env}", proxy_quote(&cli.to_string_lossy()))
+    } else {
+        "env".to_string()
+    }
 }
 
 /// Returns the env-var name carrying the `hop_index`-th bastion password.
@@ -2198,6 +2283,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_proxy_destination_with_shell_metacharacter_stays_one_word() {
         let mut parts = Vec::new();
@@ -2212,6 +2298,7 @@ mod tests {
         assert_eq!(parts, vec!["--", "-oProxyCommand=evil"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_shell_word_quotes_only_when_needed() {
         assert_eq!(
@@ -2224,6 +2311,7 @@ mod tests {
         assert_eq!(shell_word(""), "''");
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_command_quotes_identity_and_hop() {
         let cmd = build_nested_proxy_command(
@@ -2248,6 +2336,7 @@ mod tests {
         assert_eq!(shell_single_quote("a'b"), "'a'\\''b'");
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_format_argv_display_quotes_only_args_with_spaces() {
         // issue #322: the ProxyCommand value has spaces and must be quoted so
@@ -2280,6 +2369,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_format_argv_display_quotes_empty_arg() {
         let argv = vec!["ssh".to_string(), String::new(), "host".to_string()];
@@ -2347,6 +2437,7 @@ mod tests {
         assert!(proxy_command_can_prompt_for_password(""));
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_single_hop_known_only() {
         let cmd = build_nested_proxy_command(
@@ -2365,6 +2456,7 @@ mod tests {
 
     /// A background probe's chain: every hop refuses a key it does not know,
     /// the deeper ones included, and none accepts one on its own.
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_known_only_reaches_every_hop() {
         let cmd = build_nested_proxy_command(&["near", "far"], None, None, HopHostKeys::KnownOnly);
@@ -2376,6 +2468,7 @@ mod tests {
         assert!(!cmd.contains("accept-new"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_single_hop_identity_and_known_hosts() {
         let cmd = build_nested_proxy_command(
@@ -2393,6 +2486,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_two_hops_nests_inner_command() {
         // `hops[0]` (closest to the target) is the destination of the OUTER ssh;
@@ -2407,6 +2501,7 @@ mod tests {
 
     /// ssh expands `%` tokens in the whole ProxyCommand it runs, nested one included.
     /// Each hop must still be told to forward to the hop it leads to.
+    #[cfg(unix)]
     #[test]
     fn nested_proxy_forwards_each_hop_to_the_next_one() {
         let expand = |command: &str, host: &str, port: &str| {
@@ -2430,6 +2525,7 @@ mod tests {
     }
 
     /// Three hops: every `ssh` along the chain must be told the next hop, not the target.
+    #[cfg(unix)]
     #[test]
     fn nested_proxy_forwards_three_hops_in_order() {
         let expand = |command: &str, host: &str, port: &str| {
@@ -2465,6 +2561,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_proxy_three_hops_orders_target_to_client() {
         // chain[0] reached via chain[1] reached via chain[2]: the innermost
@@ -2499,6 +2596,7 @@ mod tests {
         assert_eq!(proxy_jump_arg(""), "");
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_askpass_proxy_prefix_shape() {
         // Issue #191: the env-assignment prefix carries the askpass wiring, not
@@ -2521,6 +2619,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_askpass_disabled_proxy_prefix_clears_target_credential() {
         assert_eq!(
@@ -2640,6 +2739,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_variable_bastion_proxy_command_uses_askpass() {
         // Issue #191, Req 2.1/2.3: a bastion whose password comes from a Variable
@@ -2683,6 +2783,7 @@ mod tests {
         assert_eq!(jump_host_pw_env_name(2), "_RC_JH_PW_FILE_2");
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_askpass_empty_scripts_isolates_every_hop() {
         let cmd = build_nested_proxy_command_with_askpass(
@@ -2703,6 +2804,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_askpass_wires_outer_hop() {
         // Issue #203: a single askpass script for hops[0] prefixes the OUTER ssh
@@ -2730,6 +2832,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_askpass_wires_inner_hop() {
         // The deeper hop's askpass must land inside the nested ProxyCommand only,
@@ -2749,7 +2852,7 @@ mod tests {
         // → gets accept-new inside the nested ProxyCommand (#203).
         assert_eq!(
             cmd,
-            "env _RC_TGT_PW_FILE= _RC_JH_PW_FILE= _RC_JH_PW_FILE_1= _RC_TUN_PW_FILE= SSH_ASKPASS= \
+            "env _RC_TGT_PW_FILE= _RC_JH_PW_FILE= _RC_TUN_PW_FILE= SSH_ASKPASS= \
              SSH_ASKPASS_REQUIRE= ssh -W '[%h]:%p' \
              -o ProxyCommand='env _RC_TGT_PW_FILE= _RC_JH_PW_FILE= \
              SSH_ASKPASS=/run/user/1000/rustconn-jh-askpass-1.sh \
@@ -2757,6 +2860,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_nested_askpass_known_only_never_accepts_a_new_key() {
         // A script run hands passwords to bastions without anyone watching, so
@@ -2805,6 +2909,7 @@ mod tests {
     /// The single-hop tunnel askpass helper must read the password from the
     /// file named by its env var, not carry the secret in the environment
     /// (issue: align single-hop with the multi-hop file-based convention).
+    #[cfg(unix)]
     #[test]
     fn tunnel_askpass_script_reads_secret_from_a_file_not_the_env() {
         let script_path = create_tunnel_askpass_script().expect("askpass script must be creatable");
@@ -2921,6 +3026,7 @@ mod proxy_detection_tests {
 
     /// Review item known-hosts-quote: a path with a space is quoted so ssh
     /// reads one file, and a path ssh would misread is left out.
+    #[cfg(unix)]
     #[test]
     fn known_hosts_option_quotes_a_path_with_a_space() {
         use std::path::Path;
@@ -3637,6 +3743,7 @@ mod tunnel_password_tests {
         .expect("plain hops give a route")
     }
 
+    #[cfg(unix)]
     #[test]
     fn tunnel_hops_get_the_flatpak_known_hosts() {
         let known_hosts =

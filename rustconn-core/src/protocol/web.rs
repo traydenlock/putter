@@ -70,6 +70,12 @@ impl WebProtocol {
 }
 
 /// Browsers that can be pointed at a proxy for one launch, most capable first.
+#[cfg(windows)]
+const PROXY_BROWSERS: &[&str] = &[
+    "chrome", "msedge", "brave", "vivaldi", "chromium", "firefox",
+];
+/// Browsers that can be pointed at a proxy for one launch, most capable first.
+#[cfg(not(windows))]
 const PROXY_BROWSERS: &[&str] = &[
     "chromium",
     "chromium-browser",
@@ -192,11 +198,13 @@ fn browser_profile_base() -> std::path::PathBuf {
 
 /// A new owner-only profile directory under [`browser_profile_base`].
 fn new_proxy_profile() -> std::io::Result<BrowserProfile> {
-    use std::os::unix::fs::DirBuilderExt;
-
     let dir =
         browser_profile_base().join(format!("rustconn-proxy-browser-{}", uuid::Uuid::new_v4()));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    #[cfg_attr(windows, expect(unused_mut, reason = "the mode is set on Unix only"))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
     Ok(BrowserProfile { dir })
 }
 
@@ -598,6 +606,7 @@ mod tests {
         conn
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_chromium_candidates_are_the_proxy_browsers_without_firefox() {
         let chromium: Vec<&str> = chromium_proxy_browsers().collect();
@@ -770,6 +779,7 @@ mod tests {
         std::fs::remove_dir_all(kept_dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_sweep_removes_only_stale_unlocked_browser_profiles() {
         let base = tempfile::tempdir().unwrap();

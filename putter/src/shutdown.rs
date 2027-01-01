@@ -46,39 +46,51 @@ const WATCHDOG_EXIT_STATUS: i32 = 143;
 ///
 /// Call it on the GTK thread, inside the runtime `main` builds and enters.
 pub(crate) fn quit_on_termination_signals(quit: impl FnOnce() + 'static) {
-    use tokio::signal::unix::{SignalKind, signal};
-
     // `signal()` and `spawn` panic outside a runtime; refuse instead.
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         tracing::warn!("no async runtime: termination signals will skip the shutdown steps");
         return;
     };
     let (tx, rx) = async_channel::bounded::<()>(1);
-    for (kind, name) in [
-        (SignalKind::terminate(), "SIGTERM"),
-        (SignalKind::interrupt(), "SIGINT"),
-        (SignalKind::hangup(), "SIGHUP"),
-    ] {
-        let mut stream = match signal(kind) {
-            Ok(stream) => stream,
-            Err(e) => {
-                tracing::warn!(%e, signal = name, "cannot handle a termination signal");
-                continue;
-            }
-        };
-        let tx = tx.clone();
-        runtime.spawn(async move {
-            if stream.recv().await.is_some() {
-                tracing::info!(
-                    signal = name,
-                    "termination signal: quitting through the shutdown path"
-                );
-                start_quit_watchdog();
-                // Full or closed: an earlier signal has already asked to quit.
-                let _ = tx.try_send(());
-            }
-        });
+    let asked = move |name: &'static str| {
+        tracing::info!(
+            signal = name,
+            "termination signal: quitting through the shutdown path"
+        );
+        start_quit_watchdog();
+        // Full or closed: an earlier signal has already asked to quit.
+        let _ = tx.try_send(());
+    };
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        for (kind, name) in [
+            (SignalKind::terminate(), "SIGTERM"),
+            (SignalKind::interrupt(), "SIGINT"),
+            (SignalKind::hangup(), "SIGHUP"),
+        ] {
+            let mut stream = match signal(kind) {
+                Ok(stream) => stream,
+                Err(e) => {
+                    tracing::warn!(%e, signal = name, "cannot handle a termination signal");
+                    continue;
+                }
+            };
+            let asked = asked.clone();
+            runtime.spawn(async move {
+                if stream.recv().await.is_some() {
+                    asked(name);
+                }
+            });
+        }
     }
+    // Windows closes the window at the end of a session, which quits as well.
+    #[cfg(windows)]
+    runtime.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            asked("Ctrl+C");
+        }
+    });
     glib::spawn_future_local(async move {
         // An error means no signal could be handled, so none will arrive.
         if rx.recv().await.is_ok() {

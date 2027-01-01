@@ -40,6 +40,9 @@ pub fn family(name: &str) -> SharedString {
     if let Some(f) = FOUND.with(|f| f.borrow().get(name).cloned()) {
         return f;
     }
+    if let Some(own) = system_font(name) {
+        return own.into();
+    }
     let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", name]).output();
     let found: SharedString = out
         .ok()
@@ -49,6 +52,18 @@ pub fn family(name: &str) -> SharedString {
         .into();
     FOUND.with(|f| f.borrow_mut().insert(name.to_string(), found.clone()));
     found
+}
+
+/// The fonts that stand for the generic names where there is no fontconfig.
+fn system_font(name: &str) -> Option<&'static str> {
+    let mono = name.eq_ignore_ascii_case("monospace");
+    if cfg!(target_os = "macos") {
+        Some(if mono { "Menlo" } else { return None })
+    } else if cfg!(windows) {
+        Some(if mono { "Cascadia Mono" } else { return None })
+    } else {
+        None
+    }
 }
 
 #[derive(Clone)]
@@ -716,7 +731,12 @@ fn mouse_down(t: &Terminal, b: Bounds<Pixels>, e: &MouseDownEvent, cx: &mut App)
             POINTER.with(|p| *p.selecting.borrow_mut() = Some(t.clone()));
         }
         MouseButton::Middle => {
-            if let Some(text) = cx.read_from_primary().and_then(|c| c.text()) {
+            #[cfg(target_os = "linux")]
+            let copied = cx.read_from_primary();
+            // No primary selection there: the middle button pastes what was copied.
+            #[cfg(not(target_os = "linux"))]
+            let copied = cx.read_from_clipboard();
+            if let Some(text) = copied.and_then(|c| c.text()) {
                 crate::terminal::safe_paste::paste(t, text);
             }
         }
@@ -788,6 +808,7 @@ fn mouse_up(t: &Terminal, b: Bounds<Pixels>, e: &MouseUpEvent, cx: &mut App) {
         return;
     }
     if let Some(s) = t.selection_text() {
+        #[cfg(target_os = "linux")]
         cx.write_to_primary(ClipboardItem::new_string(s.clone()));
         if t.0.settings.borrow().copy_on_select {
             super::copy_text(s);

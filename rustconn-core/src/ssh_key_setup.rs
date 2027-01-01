@@ -1995,7 +1995,12 @@ pub(crate) fn stage_password_env(
     }
     // One entry per bastion, plus the file path, the helper and the "force"
     // switch for the target password.
-    let expected = jump_host_passwords.len() + if password.is_some() { 3 } else { 0 };
+    let expected = jump_host_passwords.len()
+        + match password {
+            Some(_) if cfg!(windows) => 4,
+            Some(_) => 3,
+            None => 0,
+        };
     if entries.len() != expected {
         return Err(KeySetupError::AskpassSetup);
     }
@@ -2008,7 +2013,7 @@ pub(crate) fn stage_password_env(
 
 /// Environment variable naming the key whose passphrase prompt the verify
 /// helper may answer. A path, not a secret.
-const KEY_PATH_ENV_VAR: &str = "_RC_KEY_PASSPHRASE_FOR";
+const KEY_PATH_ENV_VAR: &str = crate::askpass_program::KEY_PATH_VAR;
 
 /// A one-shot `SSH_ASKPASS` helper that answers **only** the passphrase prompt
 /// for the key named by [`KEY_PATH_ENV_VAR`], and exits 1 for anything else.
@@ -2022,6 +2027,13 @@ const KEY_PATH_ENV_VAR: &str = "_RC_KEY_PASSPHRASE_FOR";
 /// tunnel helper it empties the secret file after the first answer, so a wrong
 /// passphrase is not retried.
 fn create_key_passphrase_askpass_script() -> Result<PathBuf, String> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Key;
+        return Ok(crate::askpass_program::helper(
+            ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR,
+            kind,
+        ));
+    }
     ssh_tunnel::write_askpass_script(&format!(
         "#!/bin/sh\n\
          key=\"${{{KEY_PATH_ENV_VAR}-}}\"\n\
@@ -2043,11 +2055,9 @@ fn create_key_passphrase_askpass_script() -> Result<PathBuf, String> {
 }
 
 fn push_passphrase_env(env: &mut Vec<(String, String)>, script: &Path, secret: &Path) {
-    env.push((
-        "SSH_ASKPASS".to_owned(),
-        script.to_string_lossy().into_owned(),
-    ));
-    env.push(("SSH_ASKPASS_REQUIRE".to_owned(), "force".to_owned()));
+    for (name, value) in crate::askpass_program::vars(script) {
+        env.push((name.to_owned(), value));
+    }
     env.push((
         ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR.to_owned(),
         secret.to_string_lossy().into_owned(),

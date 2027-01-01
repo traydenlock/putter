@@ -342,7 +342,8 @@ fn validate_socket_path_as(path: &str, uid: Option<u32>) -> SocketPathValidation
     let Some(path) = normalize_socket_path(path) else {
         return SocketPathValidation::Empty;
     };
-    if !path.starts_with('/') {
+    let absolute = path.starts_with('/') || cfg!(windows) && path.starts_with(r"\\.\pipe\");
+    if !absolute {
         return SocketPathValidation::NotAbsolute;
     }
     let Ok(metadata) = std::fs::metadata(&path) else {
@@ -799,6 +800,16 @@ pub fn is_ssh_agent_available() -> bool {
     default_agent_socket().is_some_and(|sock| std::path::Path::new(&sock).exists())
 }
 
+/// The pipe of the OpenSSH agent service, when that service runs.
+#[cfg(windows)]
+pub(crate) fn windows_agent_pipe() -> Option<&'static str> {
+    const NAME: &str = "openssh-ssh-agent";
+    let mut pipes = std::fs::read_dir(r"\\.\pipe\").ok()?.flatten();
+    pipes
+        .any(|pipe| pipe.file_name() == NAME)
+        .then_some(r"\\.\pipe\openssh-ssh-agent")
+}
+
 /// Ensures an ssh-agent is running and returns its connection info.
 ///
 /// On some desktop environments (notably KDE on openSUSE Tumbleweed)
@@ -818,6 +829,19 @@ pub fn is_ssh_agent_available() -> bool {
 /// `Some(SshAgentInfo)` if an agent is available (either pre-existing
 /// or freshly started), `None` if we failed to find or start one.
 pub fn ensure_ssh_agent() -> Option<SshAgentInfo> {
+    // Windows has one agent, a service that the user turns on.
+    #[cfg(windows)]
+    if std::env::var_os("SSH_AUTH_SOCK").is_none() {
+        let agent = windows_agent_pipe();
+        tracing::info!(
+            running = agent.is_some(),
+            "looked for the Windows OpenSSH agent"
+        );
+        return agent.map(|pipe| SshAgentInfo {
+            socket_path: pipe.to_owned(),
+            pid: None,
+        });
+    }
     if let Ok(sock) = std::env::var("SSH_AUTH_SOCK")
         && !sock.is_empty()
         && std::path::Path::new(&sock).exists()

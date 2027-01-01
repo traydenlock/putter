@@ -1365,6 +1365,7 @@ mod tests {
         ),
     ];
 
+    #[cfg(unix)]
     #[test]
     fn detect_functions_report_the_shipped_names_and_hints() {
         for (detect, installed_names, missing_name, missing_hint) in GOLDEN_CASES {
@@ -1392,6 +1393,7 @@ mod tests {
     /// The registry holds exactly the probes the detection functions ran
     /// before the migration: same binaries, labels, version arguments and
     /// minimums, and the VNC viewers in the same order.
+    #[cfg(unix)]
     #[test]
     fn registry_matches_the_golden_probe_table() {
         let used: [&ComponentSpec; 17] = [

@@ -577,7 +577,11 @@ pub fn get_extended_path() -> String {
 
     // A Vec like the macOS arm, so `&extra_paths` below is a needed borrow on
     // every target.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let program_dirs = crate::which::windows_program_dirs();
+    #[cfg(windows)]
+    let extra_paths: Vec<&str> = program_dirs.iter().map(String::as_str).collect();
+    #[cfg(not(any(target_os = "macos", windows)))]
     let extra_paths: Vec<&str> = Vec::new();
 
     let managed: Vec<&str> = cli_dirs.iter().filter_map(|p| p.to_str()).collect();
@@ -622,7 +626,7 @@ fn join_extended_path(
     } else {
         let listed = |dir: &Path| {
             current_path
-                .split(':')
+                .split(crate::which::PATH_SEPARATOR)
                 .chain(extras.iter().copied())
                 .chain(managed.iter().copied())
                 .any(|entry| Path::new(entry) == dir)
@@ -638,7 +642,7 @@ fn join_extended_path(
         parts.extend(managed);
     }
     parts.retain(|part| !part.is_empty());
-    parts.join(":")
+    parts.join(&crate::which::PATH_SEPARATOR.to_string())
 }
 
 /// Whether this process may install a managed component.
@@ -915,6 +919,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_pywinrm_wrapper_runs_python_with_the_component_path() {
         use std::os::unix::fs::PermissionsExt;
@@ -1113,6 +1118,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn native_cli_dir_uses_xdg_then_home() {
         assert_eq!(
@@ -1130,6 +1136,7 @@ mod tests {
         assert_eq!(native_cli_dir_from(None, None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn extended_path_is_system_first_natively() {
         let managed = ["/managed"];
@@ -1156,6 +1163,7 @@ mod tests {
     /// dirs, then the managed dirs. A native child gets them in that order, so
     /// a client found in a user dir finds the programs next to it (`mosh` and
     /// `mosh-client`).
+    #[cfg(unix)]
     #[test]
     fn native_child_path_lists_user_dirs_between_system_and_managed() {
         let user = crate::which::user_bin_dirs(Path::new("/home/u"));
