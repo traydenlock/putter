@@ -1,0 +1,41 @@
+name: Diagnose
+on:
+  push:
+    branches: [claude/project-thread-2no32f]
+    paths: [".github/workflows/diagnose.yml"]
+permissions:
+  contents: read
+jobs:
+  pty:
+    runs-on: macos-15
+    steps:
+      - run: |
+          cat > t.py <<'P'
+          import os,pty,fcntl,termios,time,collections,select
+          def rd(m):
+              got=b'';end='open'
+              while True:
+                  if not select.select([m],[],[],.3)[0]: break
+                  try: b=os.read(m,256)
+                  except OSError as e: end=f'errno{e.errno}';break
+                  if not b: end='eof';break
+                  got+=b
+              return ('data' if b'hello' in got else 'LOST')+'/'+end
+          def once(close_after,read_after):
+              m,s=pty.openpty()
+              pid=os.fork()
+              if pid==0:
+                  os.setsid(); fcntl.ioctl(s,termios.TIOCSCTTY,0)
+                  for i in range(3): os.dup2(s,i)
+                  os.closerange(3,64); os.execv('/bin/echo',['echo','hello'])
+              if close_after is not None: time.sleep(close_after); os.close(s)
+              time.sleep(read_after)
+              r=rd(m)
+              if close_after is None:
+                  os.close(s); r+=' then '+rd(m)
+              os.close(m); os.waitpid(pid,0); return r
+          for c in (0,.001,.002,.003,.005,.02,.1,None):
+              for r in (0,.02):
+                  print('R',c,r,dict(collections.Counter(once(c,r) for _ in range(150 if c is not None else 30))),flush=True)
+          P
+          python3 t.py
