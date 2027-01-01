@@ -28,7 +28,8 @@ optdepends=('vulkan-driver: drawing the interface on the graphics card'
             'kubectl: Kubernetes connections'
             'openh264: H.264 graphics in RDP sessions'
             'polkit: serving TFTP on port 69')
-source=("git+$url.git#tag=v$pkgver-$pkgrel")
+_commit=ebd82e9fcb35e4908bb135e0e5c152ce626bfa61
+source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 options=('!lto' '!debug')
 
