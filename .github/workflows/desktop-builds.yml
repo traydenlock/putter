@@ -1,0 +1,23 @@
+name: Windows and macOS builds
+on:
+  push:
+    branches: [claude/project-thread-2no32f]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show; cargo --version
+        shell: bash
+      - run: echo hi > probe.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.os }}
+          path: probe.txt
