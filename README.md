@@ -10,8 +10,8 @@ RustConn's author.
 
 ## Install
 
-Get the packages from the [releases page](https://github.com/traydenlock/putter/releases). They are for 64-bit Intel
-and AMD computers. Putter needs a Vulkan driver, which desktops usually have. Without a graphics card, install
+Get the packages from the [packages branch](https://github.com/traydenlock/putter/tree/packages). They are for 64-bit
+Intel and AMD computers. Putter needs a Vulkan driver, which desktops usually have. Without a graphics card, install
 `vulkan-swrast` (Arch) or `mesa-vulkan-drivers` (Debian, Ubuntu).
 
 **Debian 13, Ubuntu 24.04 and later**
@@ -29,13 +29,6 @@ and AMD computers. Putter needs a Vulkan driver, which desktops usually have. Wi
 
 It fetches the Freedesktop runtime from Flathub. Midnight Commander, telnet and picocom are included. Local shells
 run on your computer, outside the sandbox.
-
-**AppImage**
-
-    chmod +x Putter-0.31.0-4-x86_64.AppImage
-    ./Putter-0.31.0-4-x86_64.AppImage
-
-It needs glibc 2.39 or later (Arch, Ubuntu 24.04, Debian 13, Fedora 40).
 
 ## Settings and passwords
 
@@ -67,7 +60,7 @@ The package recipes are in `packaging/`:
 - `packaging/debian/build.sh OUTPUT_DIR` packs a finished build on Ubuntu 24.04.
 - `packaging/arch/PKGBUILD`: run `makepkg -si` in a folder that holds it.
 - `packaging/flatpak/dev.putter.Putter.yml`: the commands are at its top.
-- `packaging/appimage/build.sh` packs an unpacked Arch package.
+- `packaging/appimage/build.sh` makes an AppImage from an unpacked Arch package, for testing.
 
 ## License
 
