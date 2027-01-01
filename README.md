@@ -1,7 +1,7 @@
 # Putter packages
 
 Version 0.31.0-4, for 64-bit Intel and AMD computers. The source is on the
-[main branch](https://github.com/traydenlock/putter), tag `v0.31.0-4`.
+[main branch](https://github.com/traydenlock/putter), commit `ebd82e9`.
 
 | System | File | Install |
 | --- | --- | --- |
