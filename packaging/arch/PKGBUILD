@@ -1,7 +1,7 @@
 # Putter: GPUI connection manager based on RustConn
 pkgname=putter
 pkgver=0.31.0
-pkgrel=4
+pkgrel=5
 pkgdesc='Manage SSH, RDP, VNC, Telnet, serial and other remote connections (GPUI interface, based on RustConn)'
 arch=('x86_64')
 url='https://github.com/traydenlock/putter'
@@ -28,7 +28,7 @@ optdepends=('vulkan-driver: drawing the interface on the graphics card'
             'kubectl: Kubernetes connections'
             'openh264: H.264 graphics in RDP sessions'
             'polkit: serving TFTP on port 69')
-_commit=ebd82e9fcb35e4908bb135e0e5c152ce626bfa61
+_commit=037b88b12289db08b4999168a5612907c47444a1
 source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 options=('!lto' '!debug')
