@@ -52,12 +52,12 @@ fn resolve(runtime_dir: Option<PathBuf>) -> Option<PathBuf> {
 /// The macOS-only temp fallback, factored out so [`resolve`] reads the same on
 /// both platforms. Always `None` off macOS.
 fn macos_temp_fallback() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let tmp = std::env::temp_dir();
         tmp.is_dir().then_some(tmp)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         None
     }
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn falls_back_per_platform_when_runtime_dir_is_absent() {
         let resolved = resolve(None);
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             assert!(
                 resolved.as_deref().is_some_and(Path::is_dir),
                 "macOS must fall back to a usable temp directory"

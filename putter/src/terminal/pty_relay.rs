@@ -23,6 +23,7 @@
 //! [`super::TerminalNotebook`].
 
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,6 +84,12 @@ pub fn commit_bytes(text: &str, size: u32) -> Zeroizing<Vec<u8>> {
     bytes
 }
 
+/// The terminal end that [`super::pty_spawn`] hands over.
+#[cfg(unix)]
+pub type Master = OwnedFd;
+#[cfg(windows)]
+pub type Master = Box<dyn portable_pty::MasterPty + Send>;
+
 /// Receiving end of a session's output stream.
 pub type OutputStream = async_channel::Receiver<OutputChunk>;
 
@@ -96,7 +103,11 @@ pub struct PtyRelay {
     /// Queue of pending input; closing it stops the writer thread.
     input: Option<async_channel::Sender<Zeroizing<Vec<u8>>>>,
     /// Descriptor kept for `TIOCSWINSZ`, which needs no thread.
+    #[cfg(unix)]
     winsize_fd: OwnedFd,
+    /// The console; closing it ends the reader thread.
+    #[cfg(windows)]
+    console: Option<Master>,
     /// Set to ask the reader thread to stop.
     stop: Arc<AtomicBool>,
     reader: Option<JoinHandle<()>>,
@@ -125,13 +136,23 @@ impl PtyRelay {
     /// process is out of descriptors or out of threads, so the session simply
     /// cannot run.
     pub fn start(
-        master: OwnedFd,
+        master: Master,
         initial_size: (u16, u16),
     ) -> std::io::Result<(Self, OutputStream)> {
+        #[cfg(windows)]
+        let (reader, writer) = {
+            let other = std::io::Error::other::<anyhow::Error>;
+            (
+                master.try_clone_reader().map_err(other)?,
+                master.take_writer().map_err(other)?,
+            )
+        };
         // Three views of the same PTY: one per thread, plus one for the ioctl.
         // They are separate descriptors so that closing one thread's copy
         // cannot pull the descriptor out from under another.
+        #[cfg(unix)]
         let write_fd = rustconn_pty_sys::dup_fd(&master)?;
+        #[cfg(unix)]
         let winsize_fd = rustconn_pty_sys::dup_fd(&master)?;
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -142,16 +163,29 @@ impl PtyRelay {
         let reader_stop = Arc::clone(&stop);
         let reader = std::thread::Builder::new()
             .name("pty-read".to_owned())
-            .spawn(move || read_loop(master, &reader_stop, &output_tx))?;
+            .spawn(move || {
+                #[cfg(unix)]
+                read_loop(master, &reader_stop, &output_tx);
+                #[cfg(windows)]
+                read_console(reader, &reader_stop, &output_tx);
+            })?;
 
         let writer = std::thread::Builder::new()
             .name("pty-write".to_owned())
-            .spawn(move || write_loop(write_fd, &input_rx))?;
+            .spawn(move || {
+                #[cfg(unix)]
+                write_loop(std::fs::File::from(write_fd), &input_rx);
+                #[cfg(windows)]
+                write_loop(writer, &input_rx);
+            })?;
 
         Ok((
             Self {
                 input: Some(input_tx),
+                #[cfg(unix)]
                 winsize_fd,
+                #[cfg(windows)]
+                console: Some(master),
                 stop,
                 reader: Some(reader),
                 writer: Some(writer),
@@ -178,7 +212,11 @@ impl PtyRelay {
     /// be read (issue #616). Equal to the shell's pid while it waits at its
     /// prompt; another group while it runs a command.
     pub fn foreground_pgrp(&self) -> Option<i32> {
-        rustconn_pty_sys::pty_foreground_pgrp(&self.winsize_fd).ok()
+        #[cfg(unix)]
+        return rustconn_pty_sys::pty_foreground_pgrp(&self.winsize_fd).ok();
+        // A console does not tell.
+        #[cfg(windows)]
+        None
     }
 
     /// Whether the child's terminal echoes input.
@@ -187,7 +225,11 @@ impl PtyRelay {
     /// counts as echoing, so an unreadable terminal is recorded as typed
     /// rather than hidden.
     pub fn echo_enabled(&self) -> bool {
-        rustconn_pty_sys::pty_echo_enabled(&self.winsize_fd).unwrap_or(true)
+        #[cfg(unix)]
+        return rustconn_pty_sys::pty_echo_enabled(&self.winsize_fd).unwrap_or(true);
+        // A console does not tell.
+        #[cfg(windows)]
+        true
     }
 
     /// Tells the child the window size, if it differs from the last one sent.
@@ -200,7 +242,13 @@ impl PtyRelay {
             return false;
         }
         self.last_size.set((rows, cols));
-        if let Err(e) = rustconn_pty_sys::pty_set_winsize(&self.winsize_fd, rows, cols) {
+        #[cfg(windows)]
+        let resized = self.console.as_ref().map_or(Ok(()), |c| {
+            c.resize(portable_pty::PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+        });
+        #[cfg(unix)]
+        let resized = rustconn_pty_sys::pty_set_winsize(&self.winsize_fd, rows, cols);
+        if let Err(e) = resized {
             tracing::warn!(%e, rows, cols, "TIOCSWINSZ failed");
         }
         true
@@ -215,6 +263,15 @@ impl Drop for PtyRelay {
         self.stop.store(true, Ordering::Relaxed);
         // Chunks already queued stay readable; only the blocked sender is freed.
         self.output_close.close();
+        // Closing a console can wait for its last output to be read, so it is
+        // not done here. It also ends both threads, which nothing waits for.
+        #[cfg(windows)]
+        {
+            let console = self.console.take();
+            std::thread::spawn(move || drop(console));
+            self.reader = None;
+            self.writer = None;
+        }
 
         for handle in [self.writer.take(), self.reader.take()]
             .into_iter()
@@ -236,7 +293,29 @@ impl Drop for PtyRelay {
     }
 }
 
+/// Publishes everything the child writes until its console is closed.
+///
+/// Once the relay stops, the rest is read and thrown away: the console cannot
+/// close before that.
+#[cfg(windows)]
+fn read_console(
+    mut console: Box<dyn Read + Send>,
+    stop: &AtomicBool,
+    output: &async_channel::Sender<OutputChunk>,
+) {
+    let mut buf = Zeroizing::new(vec![0_u8; READ_CHUNK]);
+    while let Ok(n) = console.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        if !stop.load(Ordering::Relaxed) {
+            let _ = output.send_blocking(Zeroizing::new(buf[..n].to_vec()));
+        }
+    }
+}
+
 /// Publishes everything the child writes until it exits or the relay stops.
+#[cfg(unix)]
 fn read_loop(master: OwnedFd, stop: &AtomicBool, output: &async_channel::Sender<OutputChunk>) {
     let mut file = std::fs::File::from(master);
     let mut buf = Zeroizing::new(vec![0_u8; READ_CHUNK]);
@@ -278,8 +357,7 @@ fn read_loop(master: OwnedFd, stop: &AtomicBool, output: &async_channel::Sender<
 }
 
 /// Writes queued input to the child in order, until the queue is closed.
-fn write_loop(write_fd: OwnedFd, input: &async_channel::Receiver<Zeroizing<Vec<u8>>>) {
-    let mut file = std::fs::File::from(write_fd);
+fn write_loop(mut file: impl Write, input: &async_channel::Receiver<Zeroizing<Vec<u8>>>) {
     while let Ok(chunk) = input.recv_blocking() {
         if let Err(e) = file.write_all(&chunk) {
             // A closed PTY means the child is gone; anything else is worth a
@@ -296,7 +374,7 @@ fn write_loop(write_fd: OwnedFd, input: &async_channel::Receiver<Zeroizing<Vec<u
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
 
     use super::*;

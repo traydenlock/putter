@@ -17,7 +17,9 @@ use crate::models::{
 /// inside a struct literal, so the whole command string is chosen here.
 #[cfg(target_os = "macos")]
 const COCKPIT_COMMAND: &str = "open https://${host}:9090";
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const COCKPIT_COMMAND: &str = "start https://${host}:9090";
+#[cfg(not(any(target_os = "macos", windows)))]
 const COCKPIT_COMMAND: &str = "xdg-open https://${host}:9090";
 
 /// A predefined template definition (static data, no heap allocation at rest).

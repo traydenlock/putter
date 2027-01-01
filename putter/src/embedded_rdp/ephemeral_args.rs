@@ -1,8 +1,8 @@
 //! Ephemeral FreeRDP args file for connection arguments.
 
-use std::fs::{File, OpenOptions};
+use crate::utils::private_file_options;
+use std::fs::File;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rustconn_core::error::SecretResult;
@@ -99,10 +99,9 @@ impl EphemeralRdpArgs {
         use rustconn_core::error::SecretError;
         Self::validate_args(plain_args, secret_args)?;
         let path = dir.join(format!("rustconn-rdp-{}.args", uuid::Uuid::new_v4()));
-        let mut file: File = OpenOptions::new()
+        let mut file: File = private_file_options()
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&path)
             .map_err(|error| {
                 SecretError::Pass(format!(

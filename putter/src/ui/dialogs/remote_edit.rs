@@ -83,6 +83,13 @@ fn download(connection: &Connection, path: String) {
 fn open_in_text_editor(editor: &Editor) {
     let path = editor.local_path().to_path_buf();
     std::thread::spawn(move || {
+        if !cfg!(target_os = "linux") {
+            let (program, arg) = if cfg!(windows) { ("notepad.exe", None) } else { ("open", Some("-t")) };
+            if let Err(e) = std::process::Command::new(program).args(arg).arg(&path).status() {
+                tracing::warn!(%e, "no text editor could be started");
+            }
+            return;
+        }
         let app = std::process::Command::new("xdg-mime")
             .args(["query", "default", "text/plain"])
             .output()

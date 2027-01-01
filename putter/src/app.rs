@@ -74,7 +74,10 @@ pub fn start() -> Result<Rc<MainWindow>, String> {
     rustconn_core::lock_events::subscribe(|_| {
         rustconn_core::secret::stop_serve_on_lock();
     });
+    #[cfg(target_os = "linux")]
     rustconn_core::lock_events::start();
+    #[cfg(not(target_os = "linux"))]
+    watch_screen_lock();
 
     let requests = crate::launch::take_pending();
     if requests.is_empty() {
@@ -478,4 +481,22 @@ pub fn quit_now() {
         crate::shutdown::STEP_BUDGET,
     );
     crate::ui::quit();
+}
+
+/// Tells the lock handlers when the screen locks. Neither Windows nor macOS
+/// tells a program without extra set-up, so they are asked.
+#[cfg(not(target_os = "linux"))]
+fn watch_screen_lock() {
+    use rustconn_core::lock_events::{LockEvent, notify};
+    std::thread::spawn(|| {
+        let mut before = putter_os_sys::screen_locked();
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let now = putter_os_sys::screen_locked();
+            if now == Some(true) && before != now {
+                notify(LockEvent::ScreenLocked);
+            }
+            before = now;
+        }
+    });
 }

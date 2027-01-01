@@ -1,4 +1,6 @@
 //! Putter: a connection manager with a GPUI front end, based on RustConn.
+// A release build opens no console window of its own.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // The session logic keeps the signatures it has in RustConn.
 #![allow(dead_code, unused_imports, unused_variables)]
 mod accel;
@@ -17,9 +19,12 @@ mod embedded_rdp;
 mod embedded_vnc_types;
 mod environment_ui;
 mod external_session;
+#[cfg(not(target_os = "linux"))]
+mod gettextrs;
 mod glib;
 mod gtk4;
 mod i18n;
+mod instance;
 mod launch;
 mod monitor_mode;
 mod monitoring;
@@ -27,7 +32,10 @@ mod screen;
 mod script_runner;
 mod secret_lock;
 mod session;
+#[cfg(target_os = "linux")]
 mod sftp_linux;
+#[cfg(not(target_os = "linux"))]
+mod sftp_opener;
 mod shutdown;
 mod sidebar;
 mod split_view;
@@ -45,9 +53,6 @@ mod web_zoom;
 mod window;
 
 use std::ffi::OsString;
-use std::io::{BufRead, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
 
 /// The desktop's name for the application. Also the base name of its desktop
 /// file and icon.
@@ -73,58 +78,25 @@ If Putter is already running, these open in its window, except with --config-dir
 which starts a separate instance on its own directory. Only the configuration
 moves: credential stores, the machine key and recordings are shared.";
 
-fn socket_path() -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?;
-    Some(Path::new(&dir).join(format!("{APP_ID}.sock")))
-}
-
-/// Hands the arguments to a running instance. True when there is one.
-fn hand_over(path: &Path, args: &[OsString]) -> bool {
-    let Ok(mut s) = UnixStream::connect(path) else { return false };
-    let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    let cwd = std::env::current_dir().ok();
-    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
-    let Ok(line) = serde_json::to_string(&(args, cwd, token)) else { return false };
-    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
-    if writeln!(s, "{line}").is_err() {
-        return false;
+/// Windows has no `HOME`, and gives a windowed program no console. Both must be
+/// seen to before anything else runs.
+#[cfg(windows)]
+fn prepare_windows(args: &[OsString]) {
+    if std::env::var_os("HOME").is_none()
+        && let Ok(home) = std::env::var("USERPROFILE")
+    {
+        rustconn_env_sys::set_startup_var("HOME", &home);
     }
-    let mut answer = String::new();
-    std::io::BufReader::new(s).read_line(&mut answer).is_ok_and(|_| answer.trim() == "ok")
-}
-
-/// Takes the arguments of later starts.
-fn listen(path: &Path) -> Option<async_channel::Receiver<(Vec<launch::LaunchRequest>, Option<String>)>> {
-    let _ = std::fs::remove_file(path);
-    let l = UnixListener::bind(path)
-        .inspect_err(|e| tracing::warn!(%e, "later starts can't be handed to this one"))
-        .ok()?;
-    let (tx, rx) = async_channel::unbounded();
-    std::thread::spawn(move || {
-        for s in l.incoming().flatten() {
-            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            let mut line = String::new();
-            if std::io::BufReader::new(&s).read_line(&mut line).is_err() {
-                continue;
-            }
-            type Sent = (Vec<String>, Option<PathBuf>, Option<String>);
-            let Ok((args, cwd, token)) = serde_json::from_str::<Sent>(&line) else { continue };
-            let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-            let requests = match launch::parse(&args, cwd.as_deref()) {
-                Ok(launch::Invocation::Open(r)) => r,
-                _ => vec![],
-            };
-            let _ = writeln!(&s, "ok");
-            if tx.send_blocking((requests, token)).is_err() {
-                break;
-            }
-        }
-    });
-    Some(rx)
+    rustconn_env_sys::seal_env();
+    if args.len() > 1 {
+        putter_os_sys::attach_parent_console();
+    }
 }
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
+    #[cfg(windows)]
+    prepare_windows(&args);
     let cwd = std::env::current_dir().ok();
     if let Ok(Some(dir)) = launch::config_dir_arg(&args, cwd.as_deref()) {
         rustconn_core::config::set_config_dir_override(dir);
@@ -152,10 +124,12 @@ fn main() {
     };
     // Another configuration directory gets an instance of its own.
     let own = rustconn_core::config::config_dir_override().is_some();
-    let socket = socket_path().filter(|_| !own);
-    if socket.as_deref().is_some_and(|p| hand_over(p, &args)) {
+    let address = instance::address().filter(|_| !own);
+    if address.as_deref().is_some_and(|p| instance::hand_over(p, &args)) {
         return;
     }
+    #[cfg(windows)]
+    putter_os_sys::use_hidden_console();
     start_logging();
     if let Err(e) = gettext {
         tracing::warn!(%e, "no translations; the interface stays English");
@@ -170,13 +144,14 @@ fn main() {
         }
     };
     let _guard = runtime.enter();
-    let later = socket.as_deref().and_then(listen);
+    let later = address.as_deref().and_then(instance::listen);
     launch::add_pending(requests);
     ui::schemes::load();
     ui::schemes::read_desktop();
     ui::schemes::read_accent();
     run(later);
-    if let Some(p) = socket {
+    #[cfg(unix)]
+    if let Some(p) = address {
         let _ = std::fs::remove_file(p);
     }
 }
@@ -188,9 +163,12 @@ fn start_logging() {
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init();
 }
 
-fn run(later: Option<async_channel::Receiver<(Vec<launch::LaunchRequest>, Option<String>)>>) {
+fn run(later: Option<instance::Later>) {
     use gpui_kit::*;
-    gpui_kit::application().with_assets(ui::style::Assets).run(move |cx: &mut App| {
+    let app = gpui_kit::application().with_assets(ui::style::Assets);
+    #[cfg(target_os = "macos")]
+    let opened = opened_by_macos(&app);
+    app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
         glib::install(cx.foreground_executor().clone(), cx.background_executor().clone());
         ui::apply_color_scheme(match startup_config::read_ui_string("color_scheme").as_deref() {
@@ -217,15 +195,37 @@ fn run(later: Option<async_channel::Receiver<(Vec<launch::LaunchRequest>, Option
             });
         });
         if let Some(rx) = later {
-            glib::spawn_future_local(async move {
-                while let Ok((requests, token)) = rx.recv().await {
-                    ui::show_window(token);
-                    launch::add_pending(requests);
-                    if !app_lock::is_locked() {
-                        app::open_pending_launches();
-                    }
-                }
-            });
+            glib::spawn_future_local(open_later(rx));
+        }
+        #[cfg(target_os = "macos")]
+        glib::spawn_future_local(open_later(opened));
+    });
+}
+
+async fn open_later(rx: instance::Later) {
+    while let Ok((requests, token)) = rx.recv().await {
+        ui::show_window(token);
+        launch::add_pending(requests);
+        if !app_lock::is_locked() {
+            app::open_pending_launches();
+        }
+    }
+}
+
+/// The files and links that macOS passes to the running app, and clicks on its
+/// icon in the Dock.
+#[cfg(target_os = "macos")]
+fn opened_by_macos(app: &gpui_kit::Application) -> instance::Later {
+    let (tx, rx) = async_channel::unbounded();
+    let clicked = tx.clone();
+    app.on_open_urls(move |urls| {
+        let args: Vec<OsString> = std::iter::once("putter".to_string()).chain(urls).map(Into::into).collect();
+        if let Ok(launch::Invocation::Open(requests)) = launch::parse(&args, None) {
+            let _ = tx.try_send((requests, None));
         }
     });
+    app.on_reopen(move |_| {
+        let _ = clicked.try_send((vec![], None));
+    });
+    rx
 }

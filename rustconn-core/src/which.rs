@@ -40,7 +40,7 @@ use std::time::Duration;
 const HOST_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Returns whether `path` is a file the current user may execute.
-fn is_executable_file(path: &Path) -> bool {
+pub(crate) fn is_executable_file(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -58,6 +58,75 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
+/// The character between two directories in `PATH`.
+pub(crate) const PATH_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
+
+/// The file names that the program `binary` may have. Windows adds an
+/// extension, and only the ones that it starts directly count.
+fn file_names(binary: &str) -> impl Iterator<Item = String> {
+    let extensions: &[&str] = if cfg!(windows) && !has_windows_extension(binary) {
+        &[".exe", ".com", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    extensions.iter().map(move |ext| format!("{binary}{ext}"))
+}
+
+fn has_windows_extension(binary: &str) -> bool {
+    Path::new(binary)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["exe", "com", "cmd", "bat"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
+/// Where Windows programs are that do not add themselves to `PATH`.
+#[cfg(windows)]
+pub(crate) fn windows_program_dirs() -> Vec<String> {
+    const DIRS: &[&str] = &[
+        "TigerVNC",
+        "TightVNC",
+        "RealVNC\\VNC Viewer",
+        "uvnc bvba\\UltraVNC",
+        "FreeRDP",
+        "Google\\Chrome\\Application",
+        "Microsoft\\Edge\\Application",
+        "BraveSoftware\\Brave-Browser\\Application",
+        "Vivaldi\\Application",
+        "Chromium\\Application",
+        "Mozilla Firefox",
+        "KeePassXC",
+        "WinSCP",
+        "FileZilla FTP Client",
+        "Cyberduck",
+        "RustDesk",
+        "Amazon\\SessionManagerPlugin\\bin",
+        "Tailscale",
+        "cloudflared",
+    ];
+    let mut found = Vec::new();
+    for root in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        let Some(root) = std::env::var_os(root).map(PathBuf::from) else {
+            continue;
+        };
+        found.extend(DIRS.iter().map(|dir| root.join(dir)).filter(|d| d.is_dir()));
+        // `VirtViewer v11.0-256\bin`
+        let entries = std::fs::read_dir(&root).into_iter().flatten().flatten();
+        found.extend(
+            entries
+                .filter(|e| e.file_name().to_string_lossy().starts_with("VirtViewer"))
+                .map(|e| e.path().join("bin")),
+        );
+    }
+    found
+        .into_iter()
+        .filter_map(|dir| dir.into_os_string().into_string().ok())
+        .collect()
+}
+
 /// Finds `binary` and returns its absolute path, or `None` when it is not installed.
 ///
 /// A `binary` that already contains a separator is treated as a path and only
@@ -68,9 +137,10 @@ pub fn find_in_path(binary: &str) -> Option<PathBuf> {
         return None;
     }
 
-    if binary.contains('/') {
-        let path = PathBuf::from(binary);
-        return is_executable_file(&path).then_some(path);
+    if binary.contains('/') || cfg!(windows) && binary.contains(['\\', ':']) {
+        return file_names(binary)
+            .map(PathBuf::from)
+            .find(|path| is_executable_file(path));
     }
 
     // Bundled clients first: inside a sandbox they are the ones that will
@@ -135,7 +205,7 @@ fn find_in_path_with(
     managed_dirs: Vec<PathBuf>,
 ) -> Option<PathBuf> {
     let path_dirs = path
-        .split(':')
+        .split(PATH_SEPARATOR)
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .filter(|dir| !managed_dirs.contains(dir));
@@ -145,7 +215,7 @@ fn find_in_path_with(
 /// The first executable file called `binary` in `dirs`, searched in order.
 fn find_in_dirs(binary: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     dirs.into_iter()
-        .map(|dir| dir.join(binary))
+        .flat_map(|dir| file_names(binary).map(move |name| dir.join(name)))
         .find(|candidate| is_executable_file(candidate))
 }
 
@@ -292,7 +362,21 @@ pub fn find_macos_app(candidates: &[(&str, &str)]) -> Option<PathBuf> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_program_is_found_by_its_bare_name() {
+        let cmd = find_in_path("cmd").expect("cmd");
+        assert!(cmd.to_string_lossy().to_lowercase().ends_with("cmd.exe"), "{cmd:?}");
+        assert_eq!(find_in_path(&cmd.to_string_lossy()), Some(cmd));
+        assert!(find_in_path("no-such-program").is_none());
+        assert!(find_in_path("/bin/sh").is_none());
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

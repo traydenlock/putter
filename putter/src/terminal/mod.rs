@@ -29,6 +29,7 @@ use crate::vte4::{SignalHandlerId, Terminal};
 
 mod closing;
 mod child_env;
+#[cfg_attr(windows, path = "child_teardown_windows.rs")]
 mod child_teardown;
 mod established;
 pub(crate) mod labels;
@@ -37,6 +38,7 @@ mod output;
 mod output_start;
 pub mod playback;
 pub mod pty_relay;
+#[cfg_attr(windows, path = "pty_spawn_windows.rs")]
 pub mod pty_spawn;
 mod reconnect;
 mod recording;

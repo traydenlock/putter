@@ -84,7 +84,7 @@ pub fn password_from_secret_bytes(bytes: &[u8]) -> Option<SecretString> {
 ///
 /// The whole lookup is bounded by `timeout`: a locked keyring raises an unlock
 /// prompt that the user has to answer.
-#[cfg(all(feature = "system-keyring", not(target_os = "macos")))]
+#[cfg(all(feature = "system-keyring", unix, not(target_os = "macos")))]
 #[must_use]
 pub fn lookup(file_path: &str, timeout: std::time::Duration) -> RemminaLookup {
     let names = candidate_filenames(file_path);
@@ -116,13 +116,13 @@ pub fn lookup(file_path: &str, timeout: std::time::Duration) -> RemminaLookup {
 
 /// Without keyring support (macOS, or the `system-keyring` feature is off) the
 /// Secret Service cannot be reached from here.
-#[cfg(not(all(feature = "system-keyring", not(target_os = "macos"))))]
+#[cfg(not(all(feature = "system-keyring", unix, not(target_os = "macos"))))]
 #[must_use]
 pub fn lookup(_file_path: &str, _timeout: std::time::Duration) -> RemminaLookup {
     RemminaLookup::Unavailable
 }
 
-#[cfg(all(feature = "system-keyring", not(target_os = "macos")))]
+#[cfg(all(feature = "system-keyring", unix, not(target_os = "macos")))]
 async fn lookup_async(names: &[String]) -> RemminaLookup {
     use super::keyring::{map_oo7_retrieve_error, map_oo7_service_error, with_dbus_timeout};
 
@@ -176,7 +176,7 @@ async fn lookup_async(names: &[String]) -> RemminaLookup {
 
 /// Connect-stage errors that mean "nobody is listening" fall back to
 /// `secret-tool`; the rest are a failed read.
-#[cfg(all(feature = "system-keyring", not(target_os = "macos")))]
+#[cfg(all(feature = "system-keyring", unix, not(target_os = "macos")))]
 fn unavailable(error: &crate::error::SecretError) -> RemminaLookup {
     tracing::debug!(%error, "Secret Service not reachable for Remmina import");
     if matches!(error, crate::error::SecretError::BackendUnavailable(_)) {

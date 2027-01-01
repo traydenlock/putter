@@ -115,6 +115,9 @@ fn kill_registered_tunnels() {
         .map(|mut live| std::mem::take(&mut *live))
         .unwrap_or_default();
     for (pid, files) in drained {
+        #[cfg(windows)]
+        let _ = putter_os_sys::kill_process(pid);
+        #[cfg(unix)]
         if let Ok(raw) = i32::try_from(pid) {
             let _ = nix::sys::signal::kill(
                 nix::unistd::Pid::from_raw(raw),
@@ -340,6 +343,10 @@ pub(crate) const TUNNEL_ASKPASS_ENV_VAR: &str = "_RC_TUN_PW_FILE";
 ///
 /// Returns a human-readable error string on failure.
 pub(crate) fn create_tunnel_askpass_script() -> Result<std::path::PathBuf, String> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Any;
+        return Ok(crate::askpass_program::helper(TUNNEL_ASKPASS_ENV_VAR, kind));
+    }
     // Read the secret from the owner-only file whose path the env var carries,
     // rather than echoing the env value directly — the env is visible in
     // `/proc/<pid>/environ`, the file is not. Mirrors the target/jump-host
@@ -366,6 +373,10 @@ pub(crate) fn create_tunnel_askpass_script() -> Result<std::path::PathBuf, Strin
 ///
 /// Returns a human-readable error string on failure.
 pub(crate) fn create_one_shot_askpass_script() -> Result<std::path::PathBuf, String> {
+    if cfg!(windows) {
+        let kind = crate::askpass_program::Kind::Once;
+        return Ok(crate::askpass_program::helper(TUNNEL_ASKPASS_ENV_VAR, kind));
+    }
     write_askpass_script(&format!(
         "#!/bin/sh\n\
          secret_file=\"${{{TUNNEL_ASKPASS_ENV_VAR}}}\"\n\
@@ -916,8 +927,7 @@ fn spawn_tunnel(
     cmd.args(&args);
 
     if let (Some(script_path), Some(secret_path)) = (&askpass_script_path, &secret_file_path) {
-        cmd.env("SSH_ASKPASS", script_path);
-        cmd.env("SSH_ASKPASS_REQUIRE", "force");
+        cmd.envs(crate::askpass_program::vars(script_path));
         cmd.env(TUNNEL_ASKPASS_ENV_VAR, secret_path);
         // Ensure DISPLAY is set so SSH considers ASKPASS
         if std::env::var("DISPLAY").is_err() {
@@ -1202,7 +1212,13 @@ pub const QUIC_SSH_PROXY_COMMAND: &str = "quicssh client --addr %h:%p";
 /// The brackets let `%h` be an IPv6 address, and OpenSSH takes them around a name
 /// too. The quotes are for the shell that runs the command, where `[...]` is a
 /// pattern.
-pub(crate) const PROXY_STDIO_FORWARD: &str = "'[%h]:%p'";
+///
+/// On Windows `ssh` starts the command without a shell.
+pub(crate) const PROXY_STDIO_FORWARD: &str = if cfg!(windows) {
+    "[%h]:%p"
+} else {
+    "'[%h]:%p'"
+};
 
 /// The `ProxyCommand=<inner>` option for an `ssh` that itself runs inside a
 /// `ProxyCommand`.
@@ -1215,7 +1231,7 @@ pub(crate) const PROXY_STDIO_FORWARD: &str = "'[%h]:%p'";
 pub(crate) fn nested_proxy_command_option(inner: &str) -> String {
     format!(
         "ProxyCommand={}",
-        shell_single_quote(&inner.replace('%', "%%"))
+        proxy_quote(&inner.replace('%', "%%"))
     )
 }
 
@@ -1294,7 +1310,7 @@ pub fn shell_word(s: &str) -> String {
     if bare {
         s.to_string()
     } else {
-        shell_single_quote(s)
+        proxy_quote(s)
     }
 }
 
@@ -1307,6 +1323,27 @@ pub fn shell_word(s: &str) -> String {
 #[must_use]
 pub fn shell_single_quote(s: &str) -> String {
     crate::shell_escape::escape_path(s)
+}
+
+/// `s` as one quoted word of a `ProxyCommand` on this system.
+fn proxy_quote(s: &str) -> String {
+    if cfg!(windows) {
+        // No shell there: the program takes its command line apart itself.
+        crate::askpass_program::quote(s)
+    } else {
+        shell_single_quote(s)
+    }
+}
+
+/// The `ssh` that a `ProxyCommand` starts with. On Windows it needs its full
+/// path, as no shell looks it up.
+pub(crate) fn proxy_ssh() -> String {
+    if cfg!(windows)
+        && let Some(ssh) = crate::which::find_in_path("ssh")
+    {
+        return shell_word(&ssh.to_string_lossy().replace('\\', "/"));
+    }
+    "ssh".to_string()
 }
 
 /// Joins an `argv` array into one shell-safe line for a human-readable echo.
@@ -1325,7 +1362,7 @@ pub fn format_argv_for_display(argv: &[String]) -> String {
     argv.iter()
         .map(|arg| {
             if arg.is_empty() || arg.chars().any(is_shell_unsafe_char) {
-                shell_single_quote(arg)
+                proxy_quote(arg)
             } else {
                 arg.clone()
             }
@@ -1674,6 +1711,13 @@ pub fn target_password_askpass_allowed(config: &SshConfig, has_resolved_identity
 pub fn user_known_hosts_option(path: &std::path::Path) -> Option<String> {
     let option = path
         .to_str()
+        .map(|path| {
+            if cfg!(windows) {
+                path.replace('\\', "/")
+            } else {
+                path.to_owned()
+            }
+        })
         .filter(|path| !path.contains(['"', '\\']) && !path.contains("${"))
         .map(|path| path.replace('%', "%%"))
         .map(|path| {
@@ -1833,7 +1877,11 @@ fn build_nested_proxy_command_inner(
     };
 
     parts.extend([
-        "ssh".to_string(),
+        if parts.is_empty() {
+            proxy_ssh()
+        } else {
+            "ssh".to_string()
+        },
         "-W".to_string(),
         PROXY_STDIO_FORWARD.to_string(),
     ]);
@@ -1916,7 +1964,7 @@ fn build_nested_proxy_command_inner(
 #[must_use]
 pub fn askpass_disabled_proxy_prefix(hop_count: usize) -> Vec<String> {
     let mut prefix = vec![
-        "env".to_string(),
+        env_command(),
         format!("{}=", crate::ssh_askpass::TARGET_PASSWORD_ENV),
     ];
     prefix.extend((0..hop_count).map(|index| format!("{}=", jump_host_pw_env_name(index))));
@@ -1949,7 +1997,7 @@ pub fn askpass_proxy_prefix(
     hop_count: usize,
 ) -> Vec<String> {
     let mut prefix = vec![
-        "env".to_string(),
+        env_command(),
         format!("{}=", crate::ssh_askpass::TARGET_PASSWORD_ENV),
     ];
     prefix.extend(
@@ -1957,9 +2005,25 @@ pub fn askpass_proxy_prefix(
             .filter(|index| *index != active_hop_index)
             .map(|index| format!("{}=", jump_host_pw_env_name(index))),
     );
-    prefix.push(format!("SSH_ASKPASS={}", askpass_script.display()));
+    let askpass = format!("SSH_ASKPASS={}", askpass_script.display());
+    prefix.push(if cfg!(windows) {
+        proxy_quote(&askpass)
+    } else {
+        askpass
+    });
     prefix.push("SSH_ASKPASS_REQUIRE=force".to_string());
     prefix
+}
+
+/// `env`, or what stands in for it on Windows.
+fn env_command() -> String {
+    if cfg!(windows) {
+        let cli = crate::askpass_program::cli();
+        let env = crate::askpass_program::ENV_COMMAND;
+        format!("{} {env}", proxy_quote(&cli.to_string_lossy()))
+    } else {
+        "env".to_string()
+    }
 }
 
 /// Returns the env-var name carrying the `hop_index`-th bastion password.

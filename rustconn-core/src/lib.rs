@@ -53,6 +53,7 @@
 
 // Domain model, persistence, and headless management modules.
 pub mod activity_monitor;
+pub mod askpass_program;
 pub mod automation;
 pub mod busy;
 pub mod cli_download;
@@ -97,6 +98,7 @@ pub mod secret;
 pub mod session;
 pub mod session_placement;
 pub mod sftp;
+pub mod shell_command;
 pub mod shell_escape;
 pub mod smart_folder;
 pub mod snap;

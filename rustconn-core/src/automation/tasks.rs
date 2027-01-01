@@ -479,8 +479,7 @@ impl TaskExecutor {
         // The command template itself is defined by the user (not from untrusted input),
         // and all dynamic variable values are sanitized before substitution in
         // substitute_for_command().
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c").arg(command);
+        let mut cmd = Command::from(crate::shell_command::command(command));
 
         // Remove sensitive environment variables to prevent credential leakage
         // through automation tasks (TASK-005)

@@ -1017,8 +1017,20 @@ fn collect_group_tree(root_id: Uuid, groups: &[ConnectionGroup]) -> Vec<Connecti
 /// Reads the inode change time: a cloud client may give the file the modification
 /// time it had on the Master, but it cannot set this one.
 fn changed_since(path: &std::path::Path, time: DateTime<Utc>) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).is_ok_and(|meta| meta.ctime() > time.timestamp())
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).is_ok_and(|meta| meta.ctime() > time.timestamp())
+    }
+    // Windows gives no change time to a program; the later of the creation
+    // and write times comes closest.
+    #[cfg(windows)]
+    std::fs::metadata(path).is_ok_and(|meta| {
+        [meta.created(), meta.modified()]
+            .into_iter()
+            .flatten()
+            .any(|t| DateTime::<Utc>::from(t).timestamp() > time.timestamp())
+    })
 }
 
 #[cfg(test)]

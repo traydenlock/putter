@@ -372,7 +372,7 @@ fn tunnel_route(
         // -o/-i to the nested SSH, so Flatpak known_hosts and PKCS#11 tokens must
         // be injected explicitly here.
         let mut proxy_parts = vec![
-            "ssh".to_string(),
+            ssh_tunnel::proxy_ssh(),
             "-W".to_string(),
             ssh_tunnel::PROXY_STDIO_FORWARD.to_string(),
         ];
@@ -465,7 +465,7 @@ pub fn hops_are_plain(hops: &[String]) -> bool {
 #[must_use]
 pub fn plain_path(path: &str) -> Option<&str> {
     path.chars()
-        .all(|c| is_plain(c) || c == '/')
+        .all(|c| is_plain(c) || c == '/' || cfg!(windows) && c == '\\')
         .then_some(path)
 }
 
@@ -540,7 +540,11 @@ fn proxy_command(
         proxy_parts.extend(ssh_tunnel::askpass_disabled_proxy_prefix(hop_count));
     }
 
-    proxy_parts.push("ssh".to_string());
+    proxy_parts.push(if proxy_parts.is_empty() {
+        ssh_tunnel::proxy_ssh()
+    } else {
+        "ssh".to_string()
+    });
     proxy_parts.push("-W".to_string());
     proxy_parts.push(ssh_tunnel::PROXY_STDIO_FORWARD.to_string());
 

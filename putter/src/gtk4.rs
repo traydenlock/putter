@@ -104,6 +104,21 @@ pub mod gio {
     pub struct NetworkMonitor;
 
     /// The default routes and the interfaces they use. Empty without a network.
+    #[cfg(not(target_os = "linux"))]
+    fn routes() -> Vec<String> {
+        // Choosing a peer sends nothing, but fails without a route to it. The
+        // addresses are set aside for documentation.
+        [("0.0.0.0:0", "192.0.2.1:9"), ("[::]:0", "[2001:db8::1]:9")]
+            .into_iter()
+            .filter_map(|(own, peer)| {
+                let socket = std::net::UdpSocket::bind(own).ok()?;
+                socket.connect(peer).ok()?;
+                Some(socket.local_addr().ok()?.ip().to_string())
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "linux")]
     fn routes() -> Vec<String> {
         let v4 = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
         let v6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();

@@ -126,6 +126,12 @@ impl CloudLogin {
     /// imported connection can never be interpreted as shell syntax.
     #[must_use]
     pub fn spawn_argv(&self) -> Vec<String> {
+        // Windows: started without a shell too, and looked up by the spawn.
+        if cfg!(windows) {
+            return std::iter::once(self.program.to_string())
+                .chain(self.args.iter().cloned())
+                .collect();
+        }
         let mut argv = vec![
             "/bin/sh".to_string(),
             "-c".to_string(),

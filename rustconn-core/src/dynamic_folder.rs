@@ -68,7 +68,7 @@ pub type DynamicFolderResult2 = Result<DynamicFolderResult, DynamicFolderError>;
 
 /// Executes a dynamic folder script and parses the output.
 ///
-/// The script is run via `sh -c` and must output a JSON array of
+/// The script is run via `sh -c` (`cmd` on Windows) and must output a JSON array of
 /// [`DynamicConnectionEntry`] objects to stdout.
 ///
 /// # Errors
@@ -77,8 +77,7 @@ pub type DynamicFolderResult2 = Result<DynamicFolderResult, DynamicFolderError>;
 pub async fn execute_script(config: &DynamicFolderConfig) -> DynamicFolderResult2 {
     let start = Instant::now();
 
-    let mut cmd = tokio::process::Command::new("sh");
-    cmd.arg("-c").arg(&config.script);
+    let mut cmd = tokio::process::Command::from(crate::shell_command::command(&config.script));
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     // Prevent the script from inheriting stdin

@@ -120,10 +120,34 @@ impl MainWindow {
         session_id
     }
 
+    /// Starts PowerShell, or the command from the settings, in the terminal of
+    /// a local shell session.
+    #[cfg(windows)]
+    pub(super) fn start_local_shell_process(
+        notebook: &SharedNotebook,
+        session_id: Uuid,
+        terminal_settings: &rustconn_core::config::TerminalSettings,
+    ) {
+        let custom = terminal_settings.local_shell_command.trim();
+        let argv = if custom.is_empty() {
+            let found = ["pwsh.exe", "powershell.exe"]
+                .into_iter()
+                .find(|shell| rustconn_core::which::is_available(shell));
+            match found {
+                Some(shell) => vec![shell, "-NoLogo"],
+                None => vec!["cmd.exe"],
+            }
+        } else {
+            vec!["sh", "-c", custom]
+        };
+        notebook.spawn_command(session_id, &argv, None, None, None);
+    }
+
     /// Starts the shell process of a local shell session in its terminal.
     ///
     /// Used when the session is created and again when an ended one is
     /// restarted in place, so both run exactly the same command.
+    #[cfg(not(windows))]
     pub(super) fn start_local_shell_process(
         notebook: &SharedNotebook,
         session_id: Uuid,

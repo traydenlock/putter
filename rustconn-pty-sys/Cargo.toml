@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 # `nix::pty::openpty` and `nix::sys::termios::{tcgetattr, tcsetattr}` are used;
 # all live behind the `term` feature.

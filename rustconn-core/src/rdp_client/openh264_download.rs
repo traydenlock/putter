@@ -133,6 +133,12 @@ pub fn artifact() -> Option<OpenH264Artifact> {
         file: "libopenh264-2.6.0-mac-x64.dylib",
         sha256: "e3dc8bc01fe69363f61fd3c02fd27798537a585eadd38cd808f303d1ee505a19",
     });
+    // x86_64 Windows
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let artifact = Some(OpenH264Artifact {
+        file: "openh264-2.6.0-win64.dll",
+        sha256: "2076cb5675ec6c1a4c70e7a2a322552f547b6eeed649d6dfcd9e02a543b24691",
+    });
     // Any other platform: no Cisco binary we can pin.
     #[cfg(not(any(
         all(target_os = "linux", target_arch = "x86_64"),
@@ -140,6 +146,7 @@ pub fn artifact() -> Option<OpenH264Artifact> {
         all(target_os = "linux", target_arch = "arm"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "macos", target_arch = "x86_64"),
+        all(windows, target_arch = "x86_64"),
     )))]
     let artifact = None;
 

@@ -80,6 +80,8 @@ fn binaries(id: ComponentId) -> &'static [&'static str] {
     match id {
         ComponentId::Ssh => &["ssh"],
         ComponentId::VncViewer => &["vncviewer", "xtigervncviewer", "tigervnc", "remote-viewer"],
+        ComponentId::Browser if cfg!(target_os = "macos") => &["open"],
+        ComponentId::Browser if cfg!(windows) => &["explorer"],
         ComponentId::Browser => &["xdg-open", "firefox", "chromium", "google-chrome"],
         ComponentId::Kubectl => &["kubectl"],
         ComponentId::AwsCli => &["aws"],

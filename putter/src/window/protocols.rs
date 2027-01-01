@@ -714,6 +714,14 @@ fn strip_quotes_around_password(template: &str) -> String {
         .replace("'${password}'", "${password}")
 }
 
+/// How a command line refers to the password's variable. `cmd` puts a `!name!`
+/// in place after it has read the line, so no character in it can act.
+const PASSWORD_REFERENCE: &str = if cfg!(windows) {
+    "\"!RUSTCONN_PASSWORD!\""
+} else {
+    "\"$RUSTCONN_PASSWORD\""
+};
+
 /// Replaces [`PASSWORD_TOKEN`] with a quoted shell reference.
 ///
 /// Returns the rewritten string and whether the token was present, i.e. whether
@@ -723,7 +731,7 @@ fn link_password_reference(text: &str) -> (String, bool) {
         return (text.to_string(), false);
     }
     (
-        text.replace(PASSWORD_TOKEN, &format!("\"${PASSWORD_ENV_VAR}\"")),
+        text.replace(PASSWORD_TOKEN, PASSWORD_REFERENCE),
         true,
     )
 }
@@ -955,9 +963,15 @@ pub(super) fn build_zerotrust_launch(
         // Non-Generic providers have no user template, so `${password}` cannot
         // appear and `full_command` never holds a secret.
         let full_command = join(&args);
-        let spawn_command = rustconn_core::flatpak::wrap_host_command(&full_command);
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
-        vec![shell, "-c".to_string(), spawn_command]
+        #[cfg(windows)]
+        let spawned = std::iter::once(program.clone()).chain(args.iter().cloned()).collect();
+        #[cfg(not(windows))]
+        let spawned = {
+            let spawn_command = rustconn_core::flatpak::wrap_host_command(&full_command);
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
+            vec![shell, "-c".to_string(), spawn_command]
+        };
+        spawned
     };
 
     Ok(ZeroTrustLaunch {
@@ -979,6 +993,11 @@ const KEEP_SHELL_SCRIPT: &str = "sh -c \"$1\"; unset RUSTCONN_PASSWORD; exec \"$
 
 /// The spawn argv for a Generic command that keeps a local shell open.
 fn keep_shell_argv(command: &str) -> Vec<String> {
+    // `cmd` has a switch for it, which the spawn puts in place of `-k`.
+    if cfg!(windows) {
+        let line = format!("{command} & set \"{PASSWORD_ENV_VAR}=\"");
+        return vec!["sh".to_string(), "-k".to_string(), line];
+    }
     ["sh", "-c", KEEP_SHELL_SCRIPT, "rustconn", command]
         .iter()
         .map(|part| (*part).to_string())

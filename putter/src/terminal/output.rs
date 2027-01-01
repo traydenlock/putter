@@ -60,6 +60,10 @@ impl TerminalNotebook {
         self.output_filters.borrow_mut().insert(id, argv);
     }
     pub(super) fn wrap_in_output_filter(&self, id: Uuid, argv: &[&str]) -> Option<String> {
+        // `cmd` cannot pipe a session: the program would lose its console.
+        if cfg!(windows) {
+            return None;
+        }
         let filters = self.output_filters.borrow();
         let refs: Vec<&str> = filters.get(&id)?.iter().map(String::as_str).collect();
         Some(rustconn_core::shell_escape::pipe_argv_through(argv, &refs))

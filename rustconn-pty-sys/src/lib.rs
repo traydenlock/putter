@@ -23,6 +23,7 @@
 // rather than `allow`: if the `unsafe` blocks below ever go away, the compiler
 // says so instead of leaving a stale exemption behind — and a `-sys` crate with
 // no `unsafe` left has no reason to exist and should be folded into its caller.
+#![cfg(unix)]
 #![expect(
     unsafe_code,
     reason = "sanctioned FFI crate (M-UNSAFE); the libc calls below are its entire purpose"

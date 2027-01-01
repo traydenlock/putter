@@ -682,7 +682,8 @@ fn monospace_fonts(f: &Form, current: &str) -> Vec<String> {
         .collect();
     if all.is_empty() {
         all = f.window.text_system().all_font_names();
-        all.retain(|n| n.to_lowercase().contains("mono"));
+        const FIXED: [&str; 7] = ["mono", "consol", "courier", "menlo", "monaco", "code", "terminal"];
+        all.retain(|n| FIXED.iter().any(|f| n.to_lowercase().contains(f)));
     }
     all.push("Monospace".into());
     all.push(current.to_string());

@@ -32,6 +32,9 @@ zeroize = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+rustconn-env-sys = { path = "../rustconn-env-sys" }
+
 [features]
 default = ["keepass-verify"]
 # Minimal/default CLI is headless management: config, CRUD, list/show,
