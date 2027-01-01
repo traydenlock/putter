@@ -476,12 +476,14 @@ mod tests {
         assert_eq!(login.command_line(), "tsh login");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_displayed_command_line_quotes_what_a_shell_would_split() {
         let login = expired_credentials_login(&aws("x; rm -rf ~"), AWS_LOGIN_EXPIRED).unwrap();
         assert_eq!(login.command_line(), "aws login --profile 'x; rm -rf ~'");
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_argv_passes_values_as_positional_parameters() {
         let login = expired_credentials_login(&aws("x; rm -rf ~"), AWS_LOGIN_EXPIRED).unwrap();

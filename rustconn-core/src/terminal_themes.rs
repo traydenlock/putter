@@ -237,7 +237,12 @@ impl TerminalTheme {
             Self::dracula_theme(),
         ]
         .into_iter()
-        .chain(data::KONSOLE.iter().chain(data::EXTRA).map(Self::from_entry))
+        .chain(
+            data::KONSOLE
+                .iter()
+                .chain(data::EXTRA)
+                .map(Self::from_entry),
+        )
         .collect()
     }
 
@@ -258,7 +263,8 @@ impl TerminalTheme {
     #[must_use]
     pub fn is_from_konsole(&self) -> bool {
         !self.is_custom
-            && (self.name.starts_with("Solarized") || data::KONSOLE.iter().any(|e| e.0 == self.name))
+            && (self.name.starts_with("Solarized")
+                || data::KONSOLE.iter().any(|e| e.0 == self.name))
     }
 
     /// Whether the background is darker than the text.
@@ -656,7 +662,10 @@ mod tests {
         let mut own = TerminalTheme::new_custom("Nord");
         own.background = Color::from_hex("#123456");
         let all = TerminalTheme::merged(vec![own.clone()]);
-        assert_eq!(all.iter().filter(|t| t.name == "Nord").collect::<Vec<_>>(), [&own]);
+        assert_eq!(
+            all.iter().filter(|t| t.name == "Nord").collect::<Vec<_>>(),
+            [&own]
+        );
         assert_eq!(all.len(), TerminalTheme::builtin_themes().len());
     }
 
@@ -664,7 +673,11 @@ mod tests {
     fn built_in_text_can_be_read() {
         for t in TerminalTheme::builtin_themes() {
             let light = |c: &Color| 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-            assert!((light(&t.background) - light(&t.foreground)).abs() > 0.2, "{}", t.name);
+            assert!(
+                (light(&t.background) - light(&t.foreground)).abs() > 0.2,
+                "{}",
+                t.name
+            );
         }
     }
 

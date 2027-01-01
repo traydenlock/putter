@@ -833,7 +833,10 @@ pub fn ensure_ssh_agent() -> Option<SshAgentInfo> {
     #[cfg(windows)]
     if std::env::var_os("SSH_AUTH_SOCK").is_none() {
         let agent = windows_agent_pipe();
-        tracing::info!(running = agent.is_some(), "looked for the Windows OpenSSH agent");
+        tracing::info!(
+            running = agent.is_some(),
+            "looked for the Windows OpenSSH agent"
+        );
         return agent.map(|pipe| SshAgentInfo {
             socket_path: pipe.to_owned(),
             pid: None,

@@ -16,10 +16,17 @@ pub fn argv_for(script: &str) -> (Vec<String>, Option<(String, String)>) {
         // command gets there as it was written.
         // A command with a password refers to it as `!RUSTCONN_PASSWORD!`, which
         // needs `/v:on`.
-        let late = if script.contains("!RUSTCONN_PASSWORD!") { "/v:on" } else { "/v:off" };
+        let late = if script.contains("!RUSTCONN_PASSWORD!") {
+            "/v:on"
+        } else {
+            "/v:off"
+        };
         let args = ["cmd.exe", "/d", late, "/c", "%PUTTER_COMMAND%"];
         let line = expand_percent(script, |name| std::env::var(name).ok());
-        (args.map(str::to_owned).to_vec(), Some((SCRIPT_VAR.to_owned(), line)))
+        (
+            args.map(str::to_owned).to_vec(),
+            Some((SCRIPT_VAR.to_owned(), line)),
+        )
     }
     #[cfg(not(windows))]
     (["sh", "-c", script].map(str::to_owned).to_vec(), None)
@@ -66,15 +73,23 @@ mod tests {
     #[test]
     fn known_names_are_replaced_and_others_stay() {
         let get = |n: &str| (n == "HOME").then(|| "C:\\Users\\ann".to_owned());
-        assert_eq!(expand_percent("dir %HOME%\\x", get), "dir C:\\Users\\ann\\x");
-        assert_eq!(expand_percent("%NO% 5% %HOME%", get), "%NO% 5% C:\\Users\\ann");
+        assert_eq!(
+            expand_percent("dir %HOME%\\x", get),
+            "dir C:\\Users\\ann\\x"
+        );
+        assert_eq!(
+            expand_percent("%NO% 5% %HOME%", get),
+            "%NO% 5% C:\\Users\\ann"
+        );
         assert_eq!(expand_percent("100%", get), "100%");
         assert_eq!(expand_percent("%%", get), "%%");
     }
 
     #[test]
     fn a_command_line_runs_as_written() {
-        let out = command("echo one && echo \"two  2\"").output().expect("run");
+        let out = command("echo one && echo \"two  2\"")
+            .output()
+            .expect("run");
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("one") && text.contains("two  2"), "{text:?}");
         assert!(!SCRIPT_VAR.is_empty());

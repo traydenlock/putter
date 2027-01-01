@@ -606,6 +606,7 @@ mod tests {
         conn
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_chromium_candidates_are_the_proxy_browsers_without_firefox() {
         let chromium: Vec<&str> = chromium_proxy_browsers().collect();

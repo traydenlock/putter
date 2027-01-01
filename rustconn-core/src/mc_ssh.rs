@@ -1229,6 +1229,7 @@ mod tests {
         assert!(cfg.ends_with("Match all\n    Include ~/.ssh/config\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn jump_hop_gets_its_own_identity_block() {
         let dir = tempfile::tempdir().unwrap();
@@ -1446,6 +1447,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_percent_in_a_path_is_not_a_token() {
         let dir = tempfile::tempdir().unwrap();
@@ -1458,6 +1460,7 @@ mod tests {
         assert!(push_quoted(&mut String::new(), "IdentityFile", "/k/${HOME}").is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_key_path_cannot_leave_its_quotes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1511,6 +1514,7 @@ mod tests {
         assert!(!cfg.contains("ProxyJump "));
     }
 
+    #[cfg(unix)]
     #[test]
     fn identities_only_is_emitted_only_with_a_key() {
         let dir = tempfile::tempdir().unwrap();
@@ -1530,6 +1534,7 @@ mod tests {
         assert!(with_key.contains("IdentitiesOnly yes\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn generated_config_is_accepted_by_ssh() {
         // `ssh -G` parses the file and prints the effective settings, so this
@@ -2494,6 +2499,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_saved_jump_host_goes_behind_the_env_boundary() {
         let bastion = ssh("bastion", "jump.example.com", 22, Some("ops"));

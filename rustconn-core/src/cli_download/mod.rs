@@ -1118,6 +1118,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn native_cli_dir_uses_xdg_then_home() {
         assert_eq!(
@@ -1135,6 +1136,7 @@ mod tests {
         assert_eq!(native_cli_dir_from(None, None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn extended_path_is_system_first_natively() {
         let managed = ["/managed"];
@@ -1161,6 +1163,7 @@ mod tests {
     /// dirs, then the managed dirs. A native child gets them in that order, so
     /// a client found in a user dir finds the programs next to it (`mosh` and
     /// `mosh-client`).
+    #[cfg(unix)]
     #[test]
     fn native_child_path_lists_user_dirs_between_system_and_managed() {
         let user = crate::which::user_bin_dirs(Path::new("/home/u"));

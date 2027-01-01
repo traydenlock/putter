@@ -4394,6 +4394,7 @@ mod tests {
         assert!(wanted.contains("HOST") && wanted.contains("DOMAIN"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn token_becomes_a_quoted_shell_reference() {
         let (text, used) =
@@ -5398,6 +5399,7 @@ mod keep_shell_tests {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_command_is_a_separate_argument_never_part_of_the_script() {
         for command in HOSTILE {
@@ -5408,6 +5410,7 @@ mod keep_shell_tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_shell_runs_after_the_command_even_when_it_fails() {
         for command in HOSTILE {
@@ -5421,6 +5424,7 @@ mod keep_shell_tests {
         assert_eq!(out, "one-shot\nafter\n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn password_is_only_available_to_the_custom_command() {
         let command = r#"test "$RUSTCONN_PASSWORD" = test-marker && echo received"#;
@@ -5433,6 +5437,7 @@ mod keep_shell_tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn nothing_the_command_holds_is_run_as_part_of_the_wrapper() {
         // The touch inside the quotes must stay an argument to echo.
@@ -5477,6 +5482,7 @@ mod keep_shell_tests {
         assert!(matches!(result, Err(ZeroTrustLaunchError::Variable(_))));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_safe_variable_is_substituted_into_the_command_argument() {
         let mut conn = connection();

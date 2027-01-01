@@ -48,7 +48,7 @@ pub(super) fn same_file(a: &std::path::Path, b: &std::path::Path) -> Option<bool
         Some(a.dev() == b.dev() && a.ino() == b.ino())
     }
     #[cfg(not(unix))]
-    Some(a.canonicalize().ok()? == b.canonicalize().ok()?)
+    same_file::is_same_file(a, b).ok()
 }
 /// Whether two store addresses with the same lookup key identify one record.
 /// `None` means the backend does not expose enough identity to decide safely.

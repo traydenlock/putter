@@ -370,7 +370,10 @@ mod windows_tests {
     #[test]
     fn a_program_is_found_by_its_bare_name() {
         let cmd = find_in_path("cmd").expect("cmd");
-        assert!(cmd.to_string_lossy().to_lowercase().ends_with("cmd.exe"), "{cmd:?}");
+        assert!(
+            cmd.to_string_lossy().to_lowercase().ends_with("cmd.exe"),
+            "{cmd:?}"
+        );
         assert_eq!(find_in_path(&cmd.to_string_lossy()), Some(cmd));
         assert!(find_in_path("no-such-program").is_none());
         assert!(find_in_path("/bin/sh").is_none());

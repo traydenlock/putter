@@ -32,7 +32,8 @@ use tokio::net::TcpStream;
 pub const MAX_SCAN_HOSTS: u32 = 65_536;
 
 /// How long one port gets to answer before it counts as filtered.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_millis(500);
+/// Windows asks a port that refuses twice more, which takes it two seconds.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 2500 } else { 500 });
 
 /// How many addresses are probed at the same time.
 ///

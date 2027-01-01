@@ -539,6 +539,12 @@ fn proxy_command(
     } else {
         proxy_parts.extend(ssh_tunnel::askpass_disabled_proxy_prefix(hop_count));
     }
+    let hops = request.hops.iter().enumerate().skip(1);
+    ssh_tunnel::keep_deeper_passwords(
+        &mut proxy_parts,
+        hops.filter(|(_, hop)| hop.password.is_some())
+            .map(|(index, _)| index),
+    );
 
     proxy_parts.push(if proxy_parts.is_empty() {
         ssh_tunnel::proxy_ssh()

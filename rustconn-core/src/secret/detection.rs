@@ -885,7 +885,10 @@ pub fn get_password_manager_launch_command(
         #[cfg(windows)]
         crate::config::SecretBackendType::LibSecret => Some((
             "control.exe".to_string(),
-            vec!["/name".to_string(), "Microsoft.CredentialManager".to_string()],
+            vec![
+                "/name".to_string(),
+                "Microsoft.CredentialManager".to_string(),
+            ],
         )),
         #[cfg(not(windows))]
         crate::config::SecretBackendType::LibSecret => {

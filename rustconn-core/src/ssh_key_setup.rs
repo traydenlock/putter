@@ -1995,11 +1995,12 @@ pub(crate) fn stage_password_env(
     }
     // One entry per bastion, plus the file path, the helper and the "force"
     // switch for the target password.
-    let expected = jump_host_passwords.len() + match password {
-        Some(_) if cfg!(windows) => 4,
-        Some(_) => 3,
-        None => 0,
-    };
+    let expected = jump_host_passwords.len()
+        + match password {
+            Some(_) if cfg!(windows) => 4,
+            Some(_) => 3,
+            None => 0,
+        };
     if entries.len() != expected {
         return Err(KeySetupError::AskpassSetup);
     }
@@ -2028,7 +2029,10 @@ const KEY_PATH_ENV_VAR: &str = crate::askpass_program::KEY_PATH_VAR;
 fn create_key_passphrase_askpass_script() -> Result<PathBuf, String> {
     if cfg!(windows) {
         let kind = crate::askpass_program::Kind::Key;
-        return Ok(crate::askpass_program::helper(ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR, kind));
+        return Ok(crate::askpass_program::helper(
+            ssh_tunnel::TUNNEL_ASKPASS_ENV_VAR,
+            kind,
+        ));
     }
     ssh_tunnel::write_askpass_script(&format!(
         "#!/bin/sh\n\

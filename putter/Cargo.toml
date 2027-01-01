@@ -55,6 +55,7 @@ objc2-foundation = "0.3"
 putter-os-sys = { path = "../putter-os-sys" }
 
 [target.'cfg(windows)'.dependencies]
+same-file = "1"
 portable-pty = "0.9"
 rustconn-env-sys = { path = "../rustconn-env-sys" }
 putter-os-sys = { path = "../putter-os-sys" }

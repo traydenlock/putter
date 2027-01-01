@@ -7536,6 +7536,7 @@ dependencies = [
  "rustconn-env-sys",
  "rustconn-locale-sys",
  "rustconn-pty-sys",
+ "same-file",
  "secrecy",
  "serde",
  "serde_json",

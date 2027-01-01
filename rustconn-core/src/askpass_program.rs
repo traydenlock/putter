@@ -197,7 +197,9 @@ mod tests {
 
     #[test]
     fn a_helper_becomes_the_variables_of_an_ssh() {
-        let v = vars(Path::new("C:\\a b\\putter-cli.exe?_RC_JH_PW_FILE_1?account"));
+        let v = vars(Path::new(
+            "C:\\a b\\putter-cli.exe?_RC_JH_PW_FILE_1?account",
+        ));
         assert_eq!(
             v,
             [
@@ -214,7 +216,9 @@ mod tests {
         let account = |p| answers(Kind::Account, p, None);
         assert!(account("ann@db's password: "));
         assert!(!account("Enter passphrase for key '/k': "));
-        assert!(!account("Are you sure you want to continue connecting (yes/no)? "));
+        assert!(!account(
+            "Are you sure you want to continue connecting (yes/no)? "
+        ));
         let key = |p| answers(Kind::Key, p, Some("C:\\k"));
         assert!(key("Enter passphrase for key 'C:\\k': "));
         assert!(!key("ann@db's password: "));

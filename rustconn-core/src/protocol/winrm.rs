@@ -570,6 +570,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_host_shell_passes_the_path_and_arguments_through_unparsed() {
         // `-c` rather than the launch's `-lc`, so the test reads no profile.

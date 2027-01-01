@@ -158,7 +158,9 @@ fn plink_command(config: &crate::models::SerialConfig) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{ProtocolConfig, SerialBaudRate, SerialConfig};
+    #[cfg(unix)]
+    use crate::models::SerialBaudRate;
+    use crate::models::{ProtocolConfig, SerialConfig};
 
     fn create_serial_connection(config: SerialConfig) -> Connection {
         Connection::new(
@@ -177,7 +179,10 @@ mod tests {
         };
         config.flow_control = SerialFlowControl::Hardware;
         let cmd = plink_command(&config).expect("a COM port");
-        assert_eq!(cmd, ["plink", "-serial", "-sercfg", "115200,8,n,1,R", "COM3"]);
+        assert_eq!(
+            cmd,
+            ["plink", "-serial", "-sercfg", "115200,8,n,1,R", "COM3"]
+        );
         config.device = "COM3 & calc".to_string();
         assert!(plink_command(&config).is_none());
     }
@@ -209,6 +214,7 @@ mod tests {
         assert!(protocol.validate_connection(&connection).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_build_command_default() {
         let protocol = SerialProtocol::new();
@@ -232,6 +238,7 @@ mod tests {
         assert_eq!(cmd[11], "/dev/ttyUSB0");
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_build_command_custom_baud() {
         let protocol = SerialProtocol::new();

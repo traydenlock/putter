@@ -270,7 +270,8 @@ mod tests {
 
     #[test]
     fn the_macos_input_source_is_read() {
-        let german = "(\n {\n \"KeyboardLayout ID\" = 3;\n \"KeyboardLayout Name\" = German;\n }\n)";
+        let german =
+            "(\n {\n \"KeyboardLayout ID\" = 3;\n \"KeyboardLayout Name\" = German;\n }\n)";
         assert_eq!(macos_layout_to_klid(german), Some(0x0407));
         let us = "\"KeyboardLayout Name\" = \"U.S.\";";
         assert_eq!(macos_layout_to_klid(us), Some(LAYOUT_US_ENGLISH));

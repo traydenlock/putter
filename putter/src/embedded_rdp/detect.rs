@@ -848,6 +848,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn version_probe_is_bounded_and_kills_hung_process() {
         let (_dir, binary) = executable_script("exec sleep 5");
@@ -859,6 +860,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     #[test]
     fn version_probe_honors_cancellation() {
         let (_dir, binary) = executable_script("exec sleep 5");
@@ -880,6 +882,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     #[test]
     fn binary_detection_is_bounded() {
         let (_dir, binary) = executable_script("exec sleep 5");
@@ -893,6 +896,7 @@ mod tests {
 
     /// Only an exit status answers the lookup, so only the host's "no" can be
     /// remembered as a missing client (see `host_has_listed_client`).
+    #[cfg(unix)]
     #[test]
     fn binary_detection_tells_a_miss_from_no_answer() {
         // The script is read by `/bin/sh`, never executed: exec of a file this
@@ -926,6 +930,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn binary_detection_honors_cancellation() {
         let (_dir, binary) = executable_script("exec sleep 5");
@@ -975,6 +980,7 @@ mod tests {
         assert!(!missing.remembers("xfreerdp", expired));
     }
 
+    #[cfg(unix)]
     #[test]
     #[expect(
         clippy::print_stderr,

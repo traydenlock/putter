@@ -30,14 +30,18 @@ fn read(service: &str, name: &str) -> SecretResult<Option<String>> {
     match entry(service, name).and_then(|e| e.get_password()) {
         Ok(value) => Ok(Some(value).filter(|v| !v.is_empty())),
         Err(Error::NoEntry) => Ok(None),
-        Err(e) => Err(SecretError::RetrieveFailed(format!("Credential Manager: {e}"))),
+        Err(e) => Err(SecretError::RetrieveFailed(format!(
+            "Credential Manager: {e}"
+        ))),
     }
 }
 
 fn remove(service: &str, name: &str) -> SecretResult<()> {
     match entry(service, name).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(e) => Err(SecretError::DeleteFailed(format!("Credential Manager: {e}"))),
+        Err(e) => Err(SecretError::DeleteFailed(format!(
+            "Credential Manager: {e}"
+        ))),
     }
 }
 
@@ -115,7 +119,12 @@ impl SecretBackend for LibSecretBackend {
 
     async fn has_password(&self, connection_id: &str) -> SecretResult<Option<bool>> {
         let (service, name) = (self.service.clone(), format!("{connection_id}/password"));
-        blocking(move || Ok(Some(read(&service, &name)?.map(SecretString::from).is_some()))).await
+        blocking(move || {
+            Ok(Some(
+                read(&service, &name)?.map(SecretString::from).is_some(),
+            ))
+        })
+        .await
     }
 
     async fn retrieve(&self, connection_id: &str) -> SecretResult<Option<Credentials>> {

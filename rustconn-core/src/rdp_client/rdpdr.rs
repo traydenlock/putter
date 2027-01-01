@@ -569,7 +569,7 @@ impl RustConnRdpdrBackend {
             match &metadata {
                 Ok(m) if m.is_dir() => {
                     // Directory exists, open it
-                    if let Ok(file) = OpenOptions::new().read(true).open(&path) {
+                    if let Ok(file) = share_options().read(true).open(&path) {
                         self.file_handles.insert(file_id, file);
                         self.file_paths.insert(file_id, path);
                         self.file_device_map.insert(file_id, device_id);
@@ -603,7 +603,7 @@ impl RustConnRdpdrBackend {
                     if (req.create_disposition == CreateDisposition::FILE_CREATE
                         || req.create_disposition == CreateDisposition::FILE_OPEN_IF)
                         && std::fs::create_dir_all(&path).is_ok()
-                        && let Ok(file) = OpenOptions::new().read(true).open(&path)
+                        && let Ok(file) = share_options().read(true).open(&path)
                     {
                         self.file_handles.insert(file_id, file);
                         self.file_paths.insert(file_id, path);
@@ -635,7 +635,7 @@ impl RustConnRdpdrBackend {
         );
 
         // Handle file creation/opening
-        let mut opts = OpenOptions::new();
+        let mut opts = share_options();
         match req.create_disposition {
             CreateDisposition::FILE_OPEN => {
                 opts.read(true).write(wants_write);
@@ -669,7 +669,7 @@ impl RustConnRdpdrBackend {
                      (file may be read-only on disk): {}",
                     path, e
                 );
-                OpenOptions::new().read(true).open(&path)
+                share_options().read(true).open(&path)
             } else {
                 Err(e)
             }
@@ -1519,6 +1519,16 @@ mod file_facts {
 }
 
 use file_facts::{accessed_filetime, changed_filetime, link_count, written_filetime};
+
+/// Options to open something in the share, which may be a folder.
+fn share_options() -> OpenOptions {
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "changed on Windows"))]
+    let mut options = OpenOptions::new();
+    // Windows opens a folder only with FILE_FLAG_BACKUP_SEMANTICS.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0200_0000);
+    options
+}
 
 /// Builds the exact directory information class requested by the server.
 fn directory_information(
