@@ -32,8 +32,7 @@ run on your computer, outside the sandbox.
 
 **Windows 11 and macOS**
 
-Open the newest run of [Windows and macOS builds](https://github.com/traydenlock/putter/actions/workflows/desktop-builds.yml)
-while signed in to GitHub and take `Putter-Windows` or `Putter-macOS` from its artifacts.
+The packages branch has a setup program and a zip file for Windows, and a disk image for macOS.
 
 - Windows 10 (1809) and 11, 64-bit Intel and AMD: run the setup program, or unpack the zip file and start `putter.exe`.
   Putter is not signed, so Windows may say that it protected your PC: choose More info, then Run anyway.
