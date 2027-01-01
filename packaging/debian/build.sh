@@ -5,7 +5,7 @@
 # Run it on Ubuntu 24.04: the package then installs there and on Debian 13 and later.
 # Needs dpkg-dev, gettext and binutils.
 set -euo pipefail
-out=$(realpath "$1") version=0.31.0-4 maintainer='The Putter project <noreply@github.com>'
+out=$(realpath "$1") version=0.31.0-5 maintainer='The Putter project <noreply@github.com>'
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 root=$work/debian/putter doc=$work/debian/putter/usr/share/doc/putter
 packaging/install-files.sh "$root/usr" "${CARGO_TARGET_DIR:-target}/release" share/locale share/doc/putter
@@ -14,7 +14,8 @@ install -Dm644 packaging/debian/copyright "$doc/copyright"
 gzip -9n > "$doc/changelog.Debian.gz" <<C
 putter ($version) unstable; urgency=medium
 
-  * Packaged for Debian and Ubuntu.
+  * A second jump host gets its own password.
+  * First start: changes made by other programs show without a restart.
 
  -- $maintainer  Fri, 01 Jan 2027 00:00:00 +0000
 C

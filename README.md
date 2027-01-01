@@ -16,15 +16,15 @@ Intel and AMD computers. Putter needs a Vulkan driver, which desktops usually ha
 
 **Debian 13, Ubuntu 24.04 and later**
 
-    sudo apt install ./putter_0.31.0-4_amd64.deb
+    sudo apt install ./putter_0.31.0-5_amd64.deb
 
 **Arch Linux**
 
-    sudo pacman -U putter-0.31.0-4-x86_64.pkg.tar.zst
+    sudo pacman -U putter-0.31.0-5-x86_64.pkg.tar.zst
 
 **Flatpak**
 
-    flatpak install --user putter-0.31.0-4-x86_64.flatpak
+    flatpak install --user putter-0.31.0-5-x86_64.flatpak
     flatpak run dev.putter.Putter
 
 It fetches the Freedesktop runtime from Flathub. Midnight Commander, telnet and picocom are included. Local shells
