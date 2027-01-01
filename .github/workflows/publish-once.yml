@@ -1,0 +1,55 @@
+# Temporary: copies the Windows and macOS packages of one run to the packages branch.
+name: Publish once
+on:
+  push:
+    branches: [claude/project-thread-2no32f]
+    paths: [".github/workflows/publish-once.yml"]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: packages
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Putter-*
+          merge-multiple: true
+          run-id: 53099318730
+          github-token: ${{ github.token }}
+          path: new
+      - run: |
+          ls -l new
+          test "$(ls new | wc -l)" = 3
+          mv new/Putter-0.31.0-windows-x64-setup.exe new/Putter-0.31.0-windows-x64.zip new/Putter-0.31.0-macos.dmg .
+          rmdir new
+          python3 - <<'P'
+          s = open('README.md').read()
+          u = 'https://github.com/traydenlock/putter/raw/packages/'
+          def put(a, b):
+              global s
+              assert s.count(a) == 1, a
+              s = s.replace(a, b)
+          put('Version 0.31.0-5, for 64-bit Intel and AMD computers.', 'Linux packages are version 0.31.0-5, Windows and macOS packages 0.31.0. All are for 64-bit Intel and AMD\ncomputers; the macOS one is for Apple processors too.')
+          put('\nTo check a download', f'''| Windows 10 (1809) and 11 | [Putter-0.31.0-windows-x64-setup.exe]({u}Putter-0.31.0-windows-x64-setup.exe) | Run it |
+          | Windows, without installing | [Putter-0.31.0-windows-x64.zip]({u}Putter-0.31.0-windows-x64.zip) | Unpack it and start `putter.exe` |
+          | macOS 12 and later | [Putter-0.31.0-macos.dmg]({u}Putter-0.31.0-macos.dmg) | Open it and drag Putter to Applications |
+
+          The Windows and macOS packages are not signed. On the first start, choose More info, then Run anyway on Windows, and
+          allow Putter in System Settings > Privacy & Security > Open Anyway on macOS. They are built from commit `55c27eb`,
+          which has the same application code.
+
+          To check a download''')
+          open('README.md', 'w').write(s)
+          P
+          sha256sum putter* Putter* > SHA256SUMS
+          cat SHA256SUMS README.md
+          git config user.name Claude
+          git config user.email noreply@anthropic.com
+          git add -A
+          git commit -q -m "Add the Windows and macOS packages" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_019Gce3bVKikDoTgifnTpMit"
+          git push origin HEAD:packages
