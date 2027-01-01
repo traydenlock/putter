@@ -3,7 +3,11 @@
 //! account, as `user:password`; `putter-cli.exe` must be beside the test.
 #![cfg(windows)]
 
-use std::process::Command;
+use std::fmt::Write as _;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use rustconn_core::jump_route::{JumpHop, JumpRoute, JumpRouteRequest, jump_route};
 use rustconn_core::ssh_askpass::{self, AskpassSlot};
@@ -67,13 +71,36 @@ fn login(hops: usize, target: &str) {
         cmd.env(name, value);
     }
     cmd.arg(format!("{user}@{target}")).arg("echo it-works");
-    let out = cmd.output().expect("ssh");
+    let start = Instant::now();
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ssh");
+    let out = lines(child.stdout.take().expect("piped"), start);
+    let errors = lines(child.stderr.take().expect("piped"), start);
+    child.wait().expect("wait");
+    let ended = start.elapsed();
+    let out = out.join().expect("output");
+    let errors = errors.join().expect("messages");
+    let closed = start.elapsed();
     for file in files {
         let _ = std::fs::remove_file(file);
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let errors = String::from_utf8_lossy(&out.stderr);
-    assert!(text.contains("it-works"), "{text}\n{errors}");
+    println!("ended after {ended:?}, nothing left running after {closed:?}\n{errors}");
+    assert!(out.contains("it-works"), "{out}");
+    assert!(closed < Duration::from_secs(40), "too slow");
+}
+
+/// Collects what a program writes, each line with the time it came.
+fn lines(from: impl Read + Send + 'static, start: Instant) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        for line in BufReader::new(from).lines().map_while(Result::ok) {
+            let _ = writeln!(text, "{:.1} {line}", start.elapsed().as_secs_f32());
+        }
+        text
+    })
 }
 
 #[test]

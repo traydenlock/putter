@@ -10,14 +10,19 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, SetFileTime};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetConsoleWindow};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
     WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW,
     WTSSessionInfoEx,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-    WaitForSingleObject,
+    CREATE_NO_WINDOW, GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
@@ -56,6 +61,31 @@ pub fn process_exists(pid: u32) -> bool {
         Some(p) => unsafe { WaitForSingleObject(p.0, 0) == WAIT_TIMEOUT },
         // SAFETY: reads this thread's last error.
         None => unsafe { GetLastError() != ERROR_INVALID_PARAMETER },
+    }
+}
+
+/// Makes the programs that this process starts from now on end with it, also
+/// when it is ended from outside. False if Windows refuses.
+pub fn end_children_with_this_process() -> bool {
+    let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        BasicLimitInformation: windows_sys::Win32::System::JobObjects::JOBOBJECT_BASIC_LIMIT_INFORMATION {
+            LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let size = size_of_val(&limits) as u32;
+    // SAFETY: a job without a name or attributes; a null result is checked.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return false;
+    }
+    // SAFETY: `limits` is what this information class takes, and `size` is its
+    // size. The job stays open on purpose: Windows closes it with the process,
+    // which ends whatever is still in it.
+    unsafe {
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size) != 0
+            && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
     }
 }
 

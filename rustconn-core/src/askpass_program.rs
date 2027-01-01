@@ -166,6 +166,11 @@ pub fn run_env() -> Option<i32> {
             cmd.env(name, value);
         }
     }
+    // `ssh` ends its `ProxyCommand` by ending this process alone.
+    #[cfg(windows)]
+    if !putter_os_sys::end_children_with_this_process() {
+        tracing::debug!("the jump host's ssh may outlive the session");
+    }
     let status = cmd.status();
     Some(status.ok().and_then(|s| s.code()).unwrap_or(127))
 }
