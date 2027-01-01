@@ -5,19 +5,23 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
 jobs:
-  probe:
-    strategy:
-      matrix:
-        os: [windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
+  macos:
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: rustup show; cargo --version
-        shell: bash
-      - run: echo hi > probe.txt
-        shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          name: probe-${{ matrix.os }}
-          path: probe.txt
+          cache-on-failure: true
+      - run: brew install gettext || true
+      - name: Check
+        run: |
+          export GETTEXT_DIR="$(brew --prefix gettext)"
+          cargo check --keep-going -p putter -p rustconn-cli 2>&1 | grep -vE '^ +(Compiling|Downloaded|Checking)' | tail -400
+          exit ${PIPESTATUS[0]}
+        shell: bash
