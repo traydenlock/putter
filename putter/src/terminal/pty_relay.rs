@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn output_written_by_the_child_reaches_the_stream() {
         let child =
-            super::super::pty_spawn::spawn_on_pty(&["echo", "relayed-output"], &[], None, (24, 80))
+            super::super::pty_spawn::spawn_on_pty(&["sh", "-c", "echo relayed-output; sleep 5"], &[], None, (24, 80))
                 .expect("echo should spawn");
         let pid = child.pid;
         let (relay, stream) = PtyRelay::start(child.master, (24, 80)).expect("relay starts");

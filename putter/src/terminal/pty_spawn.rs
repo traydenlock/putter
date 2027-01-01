@@ -146,6 +146,10 @@ pub fn spawn_on_pty(
 
     // The child holds its own duplicates, so the parent's copy is only keeping
     // the PTY from reporting end-of-file when the child exits.
+    //
+    // macOS throws unread output away when the last copy closes here, which
+    // takes a child that wrote and ended before this line, within a fraction of
+    // a millisecond. The tests' children stay a while for that reason.
     drop(pair.slave);
 
     tracing::info!(command = %program, pid, "Session command spawned on its own PTY");
@@ -198,7 +202,7 @@ mod tests {
 
     #[test]
     fn output_of_the_child_arrives_on_the_master() {
-        let child = spawn_on_pty(&["echo", "hello-from-child"], &[], None, (24, 80))
+        let child = spawn_on_pty(&["sh", "-c", "echo hello-from-child; sleep 5"], &[], None, (24, 80))
             .expect("echo should spawn");
         let seen = read_until(child.master, "hello-from-child");
         reap(child.pid);
@@ -210,7 +214,7 @@ mod tests {
         // `stty size` reports the terminal geometry the child sees, which is
         // the point of sizing the PTY before exec.
         let child =
-            spawn_on_pty(&["stty", "size"], &[], None, (31, 101)).expect("stty should spawn");
+            spawn_on_pty(&["sh", "-c", "stty size; sleep 5"], &[], None, (31, 101)).expect("stty should spawn");
         let seen = read_until(child.master, "\n");
         reap(child.pid);
         assert!(
@@ -223,7 +227,7 @@ mod tests {
     fn the_child_gets_a_controlling_terminal() {
         // Without setsid + TIOCSCTTY the child cannot open /dev/tty, which is
         // exactly how ssh reads a password (#175).
-        let child = spawn_on_pty(&["sh", "-c", "echo tty-ok > /dev/tty"], &[], None, (24, 80))
+        let child = spawn_on_pty(&["sh", "-c", "echo tty-ok > /dev/tty; sleep 5"], &[], None, (24, 80))
             .expect("sh should spawn");
         let seen = read_until(child.master, "tty-ok");
         reap(child.pid);
@@ -253,7 +257,7 @@ mod tests {
     #[test]
     fn the_environment_given_is_the_environment_the_child_sees() {
         let child = spawn_on_pty(
-            &["sh", "-c", "printf %s \"$RUSTCONN_TEST_VAR\""],
+            &["sh", "-c", "printf %s \"$RUSTCONN_TEST_VAR\"; sleep 5"],
             &["PATH=/usr/bin:/bin", "RUSTCONN_TEST_VAR=relayed"],
             None,
             (24, 80),
